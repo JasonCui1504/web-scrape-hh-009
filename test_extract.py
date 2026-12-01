@@ -1,0 +1,382 @@
+"""Offline tests for scraper.py (no network). Run:  python -m unittest test_extract -v
+(or `pytest test_extract.py` if you have pytest)."""
+import copy
+import os
+import tempfile
+import unittest
+
+import scraper as S
+
+URL = "https://med.example.edu/about/leadership"
+BASE_CFG = S.load_config()
+
+
+def extract(html, cfg=None, url=URL):
+    rules = S.Rules(cfg or BASE_CFG)
+    return S.Extractor(rules).extract(html, url)
+
+
+def people_by_name(res):
+    return {p.name: p for p in res.people if p.name}
+
+
+def page(body):
+    return f"<html><head><title>t</title></head><body><nav><a href='/'>Home</a><a href='/x'>Jane Navlink</a></nav>" \
+           f"<main>{body}</main><footer>Contact: meded@example.edu</footer></body></html>"
+
+
+class CardLayouts(unittest.TestCase):
+    def test_heading_card_with_sibling_title_and_email(self):
+        html = page("""
+          <div class="grid">
+            <div class="card"><h3><a href="/people/jdoe">Jane A. Doe, MD, PhD</a></h3>
+              <p class="title">Associate Dean for Undergraduate Medical Education</p>
+              <p><a href="mailto:jane.doe@example.edu">Email</a> | 555-123-4567</p></div>
+            <div class="card"><h3>John Roe, MEd</h3>
+              <p class="title">Director of Educational Technology</p>
+              <p><a href="mailto:jroe@example.edu">jroe@example.edu</a></p></div>
+          </div>""")
+        res = extract(html)
+        ppl = people_by_name(res)
+        self.assertEqual(set(ppl), {"Jane A. Doe", "John Roe"})
+        jd = ppl["Jane A. Doe"]
+        self.assertEqual(jd.credentials, ["MD", "PhD"])
+        self.assertEqual(jd.titles[0].priority, 1)
+        self.assertEqual(jd.email, "jane.doe@example.edu")
+        self.assertEqual(jd.phone, "(555) 123-4567")
+        self.assertEqual(jd.profile_url, "https://med.example.edu/people/jdoe")
+        jr = ppl["John Roe"]
+        self.assertEqual(jr.titles[0].category, "Ed Tech / IT")
+        self.assertEqual(jr.email, "jroe@example.edu")
+
+    def test_one_line_name_dash_title(self):
+        res = extract(page("""<ul>
+            <li>Jane Doe, MD - Associate Dean for Curriculum</li>
+            <li>Robert (Bob) Smith, PhD – Assistant Dean for Assessment and Evaluation</li></ul>"""))
+        ppl = people_by_name(res)
+        self.assertEqual(ppl["Jane Doe"].titles[0].title, "Associate Dean for Curriculum")
+        self.assertEqual(ppl["Robert Smith"].titles[0].category, "Curriculum / Assessment")
+
+    def test_one_line_title_colon_name(self):
+        res = extract(page("<p>Registrar: Maria Garcia</p><p>Vice Dean for Education: Dr. Alan Turing</p>"))
+        ppl = people_by_name(res)
+        self.assertEqual(ppl["Maria Garcia"].titles[0].category, "Operations / Registrar / Student Affairs")
+        self.assertEqual(ppl["Alan Turing"].titles[0].priority, 1)
+
+    def test_table_rows(self):
+        res = extract(page("""<table><tr><th>Name</th><th>Title</th><th>Email</th></tr>
+          <tr><td>Lee, Susan</td><td>Director of Assessment</td><td>slee@example.edu</td></tr>
+          <tr><td>Mark Twain, MD</td><td>Senior Associate Dean for Medical Education</td><td>mtwain@example.edu</td></tr>
+          </table>"""))
+        ppl = people_by_name(res)
+        self.assertEqual(ppl["Susan Lee"].email, "slee@example.edu")
+        self.assertEqual(ppl["Susan Lee"].titles[0].title, "Director of Assessment")
+        self.assertEqual(ppl["Mark Twain"].email, "mtwain@example.edu")
+        self.assertEqual(ppl["Mark Twain"].titles[0].priority, 1)
+
+    def test_definition_list_title_first_does_not_cross(self):
+        res = extract(page("""<dl>
+            <dt>Associate Dean for Curriculum</dt><dd>Ann Lee, MD</dd>
+            <dt>Director of Educational Technology</dt><dd>Bo Chen</dd>
+            <dt>Registrar</dt><dd>Cy Young</dd></dl>"""))
+        ppl = people_by_name(res)
+        self.assertEqual([t.title for t in ppl["Ann Lee"].titles], ["Associate Dean for Curriculum"])
+        self.assertEqual([t.title for t in ppl["Bo Chen"].titles], ["Director of Educational Technology"])
+        self.assertEqual([t.title for t in ppl["Cy Young"].titles], ["Registrar"])
+
+    def test_flat_headings_name_first_does_not_cross(self):
+        res = extract(page("""<div>
+            <h2>Associate Deans</h2>
+            <h4>Ann Lee</h4><p>Associate Dean for Student Affairs</p><p>alee@example.edu</p>
+            <h4>Bo Chen</h4><p>Director of Curriculum</p>
+            <h4>Cy Young</h4><p>Professor of Pediatrics</p></div>"""))
+        ppl = people_by_name(res)
+        self.assertEqual([t.title for t in ppl["Ann Lee"].titles], ["Associate Dean for Student Affairs"])
+        self.assertEqual(ppl["Ann Lee"].email, "alee@example.edu")
+        self.assertEqual([t.title for t in ppl["Bo Chen"].titles], ["Director of Curriculum"])
+        self.assertEqual(ppl["Bo Chen"].email, "")
+        self.assertNotIn("Cy Young", ppl)   # no leadership title -> not a contact
+
+    def test_br_separated_people_in_one_paragraph(self):
+        res = extract(page("""<p><strong>Ann Lee, MD</strong><br>Associate Dean for Medical Education<br>
+            <a href="mailto:ann.lee@example.edu">ann.lee@example.edu</a><br>
+            <strong>Bo Chen</strong><br>Director, Learning Technologies<br>(555) 222-3333</p>"""))
+        ppl = people_by_name(res)
+        self.assertEqual(ppl["Ann Lee"].email, "ann.lee@example.edu")
+        self.assertEqual(ppl["Ann Lee"].phone, "")
+        self.assertEqual(ppl["Bo Chen"].email, "")
+        self.assertEqual(ppl["Bo Chen"].phone, "(555) 222-3333")
+        self.assertEqual(ppl["Bo Chen"].titles[0].category, "Ed Tech / IT")
+
+    def test_list_items_with_comma_title(self):
+        res = extract(page("""<ul><li><a href="/p/jane">Jane Doe, MD, PhD</a>, Associate Dean for Academic Affairs</li>
+            <li>Chair, Department of Pediatrics, Tom Hanks, MD</li></ul>"""))
+        ppl = people_by_name(res)
+        self.assertEqual(ppl["Jane Doe"].titles[0].priority, 1)
+        self.assertEqual(ppl["Jane Doe"].profile_url, "https://med.example.edu/p/jane")
+        self.assertEqual(ppl["Tom Hanks"].titles[0].category, "General leadership")
+
+    def test_title_split_across_lines_is_merged(self):
+        res = extract(page("""<div class="person"><div class="name">Ann Lee</div>
+            <div>Associate Dean</div><div>Undergraduate Medical Education</div></div>
+            <div class="person"><div class="name">Bo Chen</div><div>Director</div></div>"""))
+        ppl = people_by_name(res)
+        self.assertEqual(ppl["Ann Lee"].titles[0].title, "Associate Dean, Undergraduate Medical Education")
+        self.assertEqual(ppl["Ann Lee"].titles[0].priority, 1)
+
+    def test_inline_spans_rendered_as_separate_lines(self):
+        res = extract(page("""<div class="c"><a href="/p/1"><span>Ann Lee</span><span>Director of Curriculum</span></a></div>
+            <div class="c"><a href="/p/2"><span>Bo Chen</span><span>Registrar</span></a></div>"""))
+        ppl = people_by_name(res)
+        self.assertEqual(ppl["Ann Lee"].titles[0].title, "Director of Curriculum")
+        self.assertEqual(ppl["Bo Chen"].titles[0].title, "Registrar")
+
+    def test_title_without_name_is_low_confidence_row(self):
+        res = extract(page("""<section><h3>Director of Educational Technology</h3><p>Position currently open.</p>
+            <p>Contact edtech@example.edu</p></section>"""))
+        rows = S.build_rows(res.people, {"name": "X"}, URL, BASE_CFG, "2026-01-01")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["name"], "")
+        self.assertEqual(rows[0]["confidence"], "low")
+        self.assertEqual(rows[0]["office_email"], "edtech@example.edu")
+        self.assertEqual(rows[0]["email"], "")
+
+
+class Classification(unittest.TestCase):
+    def setUp(self):
+        self.r = S.Rules(BASE_CFG)
+
+    def cat(self, t):
+        c = self.r.classify(t)
+        return (c.category, c.priority) if c.ok else None
+
+    def test_ume_kept_despite_graduate_medical_substring(self):
+        self.assertEqual(self.cat("Associate Dean for Undergraduate Medical Education"), ("UME leadership", 1))
+        self.assertEqual(self.cat("Senior Associate Dean for Medical Education (UME and GME)"), ("UME leadership", 1))
+        self.assertEqual(self.cat("Vice Dean for Education"), ("UME leadership", 1))
+
+    def test_dropped_roles(self):
+        for t in ["Associate Dean for Graduate Medical Education", "Director, Residency Program",
+                  "GME Coordinator", "Associate Dean for Research", "Chief Medical Officer, University Hospital",
+                  "Director of Development", "Director of Human Resources", "Director of Communications",
+                  "Chief Financial Officer", "Dean, School of Nursing", "Fellowship Director",
+                  "Associate Dean for Continuing Medical Education", "Division Chief, Cardiology",
+                  "Professor of Medical Education"]:
+            self.assertIsNone(self.cat(t), t)
+
+    def test_targets_and_general_leadership(self):
+        self.assertEqual(self.cat("Assistant Dean for Assessment and Evaluation")[1], 2)
+        self.assertEqual(self.cat("LCME Accreditation Coordinator")[1], 2)
+        self.assertEqual(self.cat("Director of Educational Technology")[1], 3)
+        self.assertEqual(self.cat("Instructional Designer")[1], 3)
+        self.assertEqual(self.cat("Chief Information Officer")[1], 3)
+        self.assertEqual(self.cat("Registrar")[1], 4)
+        self.assertEqual(self.cat("Director of Financial Aid")[1], 4)
+        self.assertEqual(self.cat("Chair, Department of Pediatrics"), ("General leadership", 5))
+        self.assertEqual(self.cat("Dean"), ("General leadership", 5))
+        self.assertEqual(self.cat("Director of Faculty Development")[1], 2)
+        self.assertEqual(self.cat("Vice Provost for Faculty Affairs"), ("General leadership", 5))
+
+    def test_explain_reports_regex(self):
+        out = self.r.explain("Associate Dean for Graduate Medical Education")
+        self.assertIn("EXCLUDED", out)
+        self.assertIn("(?<!under)graduate medical education", out)
+        out = self.r.explain("Director of Educational Technology")
+        self.assertIn("Ed Tech / IT (priority 3)", out)
+
+    def test_is_title_rejects_headings_and_sentences(self):
+        for t in ["Office of the Dean", "Message from the Dean", "Dean's Office", "Associate Deans",
+                  "Dr. Doe is the Associate Dean for Curriculum and has served since 2010.", "Leadership"]:
+            self.assertFalse(self.r.is_title(t), t)
+
+
+class Names(unittest.TestCase):
+    def setUp(self):
+        self.r = S.Rules(BASE_CFG)
+
+    def test_strip_honorifics_and_credentials(self):
+        self.assertEqual(self.r.parse_name("Dr. Jane A. Doe, MD, PhD"), ("Jane A. Doe", ["MD", "PhD"]))
+        self.assertEqual(self.r.parse_name("John Smith MD MPH"), ("John Smith", ["MD", "MPH"]))
+        self.assertEqual(self.r.parse_name("Prof. Ana de la Cruz, M.Ed."), ("Ana de la Cruz", ["M.Ed."]))
+        self.assertEqual(self.r.parse_name("Doe, Jane, MHPE"), ("Jane Doe", ["MHPE"]))
+        self.assertEqual(self.r.parse_name("Anh Do, DO"), ("Anh Do", ["DO"]))
+        self.assertEqual(self.r.parse_name("JANE DOE"), ("Jane Doe", []))
+
+    def test_reject_non_names(self):
+        for t in ["Medical Education", "Learn More", "Office of the Dean", "Contact Us", "Student Affairs",
+                  "Associate Dean", "Read Bio", "Family Medicine", "UME Curriculum", "Quick Links", "Jane",
+                  "Room 204 Smith Hall", "jdoe@example.edu"]:
+            self.assertIsNone(self.r.parse_name(t), t)
+
+    def test_names_in_prose_are_ignored(self):
+        res = extract(page("""<p>In 2019 <a href="/p/x">Jane Doe</a> was named Associate Dean for Curriculum
+           after a national search.</p>"""))
+        self.assertEqual(people_by_name(res), {})
+
+
+class Emails(unittest.TestCase):
+    def test_generic_email_goes_to_office_column(self):
+        res = extract(page("""<div class="card"><h3>Ann Lee</h3><p>Director of Curriculum</p>
+            <p>meded@example.edu</p></div>"""))
+        p = people_by_name(res)["Ann Lee"]
+        self.assertEqual(p.email, "")
+        self.assertEqual(p.office_email, "meded@example.edu")
+        self.assertIn("meded@example.edu", res.office_emails)
+
+    def test_outside_email_assigned_only_if_name_matches(self):
+        res = extract(page("""<div><div class="card"><h3>Ann Lee</h3><p>Director of Curriculum</p></div>
+            <div class="card"><h3>Bo Chen</h3><p>Registrar</p></div></div>
+            <p>Questions? Write to ann.lee@example.edu or zz9@example.edu</p>"""))
+        ppl = people_by_name(res)
+        self.assertEqual(ppl["Ann Lee"].email, "ann.lee@example.edu")
+        self.assertEqual(ppl["Bo Chen"].email, "")
+
+    def test_neighbor_email_not_taken(self):
+        res = extract(page("""<div class="card"><h3>Ann Lee</h3><p>Director of Curriculum</p>
+            <p>Assistant: bchen@example.edu</p></div>
+            <div class="card"><h3>Bo Chen</h3><p>Curriculum Coordinator</p></div>"""))
+        ppl = people_by_name(res)
+        self.assertEqual(ppl["Ann Lee"].email, "")
+
+    def test_obfuscated_email(self):
+        res = extract(page("""<div class="card"><h3>Ann Lee</h3><p>Director of Assessment</p>
+            <p>alee [at] example [dot] edu</p></div>
+            <div class="card"><h3>Bo Chen</h3><p>Registrar</p><p>bchen at example dot edu</p></div>"""))
+        ppl = people_by_name(res)
+        self.assertEqual(ppl["Ann Lee"].email, "alee@example.edu")
+        self.assertEqual(ppl["Bo Chen"].email, "bchen@example.edu")
+
+    def test_email_name_matching(self):
+        self.assertTrue(S.email_matches_name("jdoe", "Jane Doe"))
+        self.assertTrue(S.email_matches_name("jane.doe2", "Jane A. Doe"))
+        self.assertTrue(S.email_matches_name("doej", "Jane Doe"))
+        self.assertTrue(S.email_matches_name("smithj", "Jane Smith-Jones"))
+        self.assertFalse(S.email_matches_name("meded", "Jane Doe"))
+        self.assertFalse(S.email_matches_name("bchen", "Jane Doe"))
+
+    def test_infer_emails_off_by_default_and_marked_when_on(self):
+        html = page("""
+          <div class="c"><h3>Ann Lee</h3><p>Director of Curriculum</p><p>ann.lee@example.edu</p></div>
+          <div class="c"><h3>Bo Chen</h3><p>Registrar</p><p>bo.chen@example.edu</p></div>
+          <div class="c"><h3>Cy Young</h3><p>Associate Dean for Medical Education</p></div>""")
+        res = extract(html)
+        rows = S.build_rows(res.people, {"name": "X"}, URL, BASE_CFG, "d")
+        cy = [r for r in rows if r["name"] == "Cy Young"][0]
+        self.assertEqual((cy["email"], cy["confidence"]), ("", "medium"))
+        rows = S.build_rows(extract(html).people, {"name": "X"}, URL, BASE_CFG, "d", infer=True,
+                            families={"example.edu"})
+        cy = [r for r in rows if r["name"] == "Cy Young"][0]
+        self.assertEqual(cy["email"], "cy.young@example.edu")
+        self.assertEqual(cy["email_source"], "inferred")
+        self.assertEqual(cy["confidence"], "low")
+        ann = [r for r in rows if r["name"] == "Ann Lee"][0]
+        self.assertEqual((ann["email_source"], ann["confidence"]), ("listed", "high"))
+
+
+class RowsAndConfig(unittest.TestCase):
+    def test_dedupe_across_pages_and_titles(self):
+        a = extract(page('<div class="c"><h3>Dr. Ann B. Lee, MD</h3><p>Associate Dean for Curriculum</p></div>'))
+        b = extract(page('<div class="c"><h3>Ann Lee</h3><p>Vice Dean for Education</p><p>alee@example.edu</p></div>'),
+                    url="https://med.example.edu/education")
+        ppl = a.people + b.people
+        rows = S.build_rows(ppl, {"name": "X"}, URL, BASE_CFG, "d")
+        self.assertEqual(len(rows), 1)
+        r = rows[0]
+        self.assertEqual(r["name"], "Ann B. Lee")
+        self.assertEqual(r["priority"], 1)
+        self.assertEqual(r["title"], "Vice Dean for Education | Associate Dean for Curriculum")
+        self.assertEqual(r["email"], "alee@example.edu")
+        self.assertEqual(r["confidence"], "high")
+        cfg = S.deep_merge(BASE_CFG, {"output": {"row_mode": "person_title"}})
+        rows = S.build_rows(ppl, {"name": "X"}, URL, cfg, "d")
+        self.assertEqual(len(rows), 2)
+
+    def test_config_override_changes_result(self):
+        html = page('<div class="c"><h3>Ann Lee</h3><p>Associate Dean for Research</p></div>')
+        self.assertEqual(people_by_name(extract(html)), {})
+        cfg = copy.deepcopy(BASE_CFG)
+        cfg["exclude_regex"] = [p for p in cfg["exclude_regex"] if "research" not in p]
+        S.validate_config(cfg)
+        p = people_by_name(extract(html, cfg))["Ann Lee"]
+        self.assertEqual(p.titles[0].category, "General leadership")
+        # priorities filter (as in the ume_only profile)
+        cfg2 = S.load_config(profile="ume_only")
+        res = extract(page('<div class="c"><h3>Ann Lee</h3><p>Registrar</p></div>'
+                           '<div class="c"><h3>Bo Chen</h3><p>Associate Dean for UME</p></div>'), cfg2)
+        rows = S.build_rows(res.people, {"name": "X"}, URL, cfg2, "d")
+        self.assertEqual([r["name"] for r in rows], ["Bo Chen"])
+
+    def test_new_category_via_config(self):
+        cfg = copy.deepcopy(BASE_CFG)
+        cfg["role_categories"].append({"name": "Library", "priority": 4, "include_regex": ["librar"],
+                                       "require_leadership_word": True})
+        S.validate_config(cfg)
+        r = S.Rules(cfg)
+        self.assertEqual(r.classify("Director of the Health Sciences Library").category, "Library")
+
+    def test_validation_errors(self):
+        cfg = copy.deepcopy(BASE_CFG)
+        cfg["exclude_regex"] = ["(unclosed"]
+        cfg["output"]["row_mode"] = "bogus"
+        cfg["role_categories"][0]["priority"] = "high"
+        with self.assertRaises(S.ConfigError) as cm:
+            S.validate_config(cfg)
+        msg = str(cm.exception)
+        self.assertIn("exclude_regex[0]", msg)
+        self.assertIn("row_mode", msg)
+        self.assertIn("priority", msg)
+
+    def test_overlay_config_file(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as fh:
+            fh.write("crawl:\n  max_pages: 7\noutput:\n  priorities: [1, 2]\n")
+        try:
+            cfg = S.load_config(fh.name, profile="quick")
+            self.assertEqual(cfg["crawl"]["max_pages"], 20)       # profile beats overlay
+            self.assertEqual(cfg["output"]["priorities"], [1, 2])
+        finally:
+            os.unlink(fh.name)
+
+
+class Links(unittest.TestCase):
+    def test_link_scoring_and_bad_links(self):
+        sc = S.LinkScorer(BASE_CFG)
+        html = """<a href="/about/leadership">Leadership</a><a href="/news/2024/x">News</a>
+                  <a href="/education/ume">Undergraduate Medical Education</a><a href="/apply">Apply</a>
+                  <a href="https://www.linkedin.com/school/x">LinkedIn</a><a href="/doc.pdf">PDF</a>"""
+        links = {u: s for u, s, _ in sc.links(S.BeautifulSoup(html, "lxml"), "https://med.example.edu/")}
+        self.assertIn("https://med.example.edu/about/leadership", links)
+        self.assertGreater(links["https://med.example.edu/about/leadership"], 10)
+        self.assertIn("https://med.example.edu/education/ume", links)
+        self.assertFalse(any("news" in u or "apply" in u or "linkedin" in u or "pdf" in u for u in links))
+
+    def test_domain_family(self):
+        self.assertEqual(S.registrable("www.med.umich.edu"), "umich.edu")
+        self.assertTrue(S.host_in("medicine.umich.edu", {"umich.edu"}))
+        self.assertFalse(S.host_in("umich.edu.evil.com", {"umich.edu"}))
+
+
+class SchoolSelection(unittest.TestCase):
+    def test_filters_and_sampling(self):
+        schools = [{"name": f"S{i}", "state": "CA" if i % 2 else "NY", "degree": "MD" if i % 3 else "DO",
+                    "url": "", "alt_url": ""} for i in range(20)]
+        args = S.parse_args(["--n", "3", "--seed", "3", "--only-state", "CA"])
+        a = S.select_schools(schools, args)
+        b = S.select_schools(schools, args)
+        self.assertEqual([s["name"] for s in a], [s["name"] for s in b])
+        self.assertEqual(len(a), 3)
+        self.assertTrue(all(s["state"] == "CA" for s in a))
+
+    def test_only_from_report_uses_edited_url(self):
+        with tempfile.TemporaryDirectory() as d:
+            rp = os.path.join(d, "r.csv")
+            with open(rp, "w", newline="", encoding="utf-8") as fh:
+                fh.write("name,state,url,status\nAlpha,CA,https://alpha.edu/leadership,no_contacts\nBeta,NY,,ok\n")
+            schools = [{"name": "Alpha", "state": "CA", "degree": "MD", "url": "https://alpha.edu", "alt_url": ""},
+                       {"name": "Beta", "state": "NY", "degree": "MD", "url": "https://beta.edu", "alt_url": ""}]
+            args = S.parse_args(["--only-from", rp, "--status", "no_contacts,partial"])
+            sel = S.select_schools(schools, args)
+            self.assertEqual([(s["name"], s["url"]) for s in sel], [("Alpha", "https://alpha.edu/leadership")])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

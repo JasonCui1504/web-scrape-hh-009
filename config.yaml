@@ -1,0 +1,447 @@
+# =============================================================================
+# config.yaml  -  every rule the scraper uses. Validated on load.
+#
+# How overrides stack (later wins):
+#   this file  ->  --config my_overrides.yaml  ->  --profile NAME  ->  CLI flags
+# Dicts merge key-by-key; LISTS REPLACE (copy the whole list if you edit one).
+#
+# All *_regex entries are Python regular expressions, matched case-insensitively.
+# Use (?-i:...) for a case-sensitive part, e.g. (?-i:\bUME\b) so "ume" inside
+# other words or lowercase text does not match.
+#
+# Tune without re-crawling:
+#   python scraper.py --explain "Associate Dean for Curriculum"
+#   python scraper.py --explain-name "Dr. Jane A. Doe, MD, PhD"
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Role categories. A title is checked against each category in PRIORITY order;
+# the first category with a matching include_regex wins.
+#   require_leadership_word: true -> the title must also contain one of the
+#   leadership_words below (stops "Professor of Medical Education" matching).
+# -----------------------------------------------------------------------------
+role_categories:
+  - name: UME leadership
+    priority: 1
+    require_leadership_word: true
+    include_regex:
+      - 'undergraduate medical'
+      - '(?-i:\bUME\b)'
+      - 'medical education'
+      - 'medical student education'
+      - 'educational affairs'
+      - 'academic affairs'
+      - '\b(?:md|do) program'
+      - 'doctor of (?:osteopathic )?medicine program'
+      - '\bdean\b[^,;|]*\beducation\b'          # "Vice Dean for Education"
+      - '\beducation\b[^,;|]*\bdean\b'          # "Education Dean"
+      - '\b(?:chief|director of) education\b'
+
+  - name: Curriculum / Assessment
+    priority: 2
+    require_leadership_word: true
+    include_regex:
+      - 'curricul'
+      - 'assessment'
+      - 'evaluation'
+      - 'accreditation'
+      - '(?-i:\bLCME\b)'
+      - '(?-i:\bCOCA\b)'                        # DO-school accreditor
+      - 'competenc'
+      - '\bclerkships?\b'
+      - 'pre-?clerkship'
+      - 'pre-?clinical'
+      - 'educational (?:quality|improvement|excellence)'
+      - 'faculty development'
+
+  - name: Ed Tech / IT
+    priority: 3
+    require_leadership_word: false             # keeps "Instructional Designer" etc.
+    include_regex:
+      - 'educational technolog'
+      - 'education technolog'
+      - 'learning technolog'
+      - 'academic technolog'
+      - 'instructional (?:technolog|design)'
+      - 'informatics'
+      - '(?-i:\bCIO\b)'
+      - '(?-i:\bCTO\b)'
+      - 'chief (?:information|technology|digital)'
+      - 'information (?:technolog|services|systems)'
+      - '(?-i:\bIT\b)'
+      - 'e-?learning'
+      - 'digital (?:learning|education)'
+      - 'learning (?:management|systems|innovation)'
+      - '\bsimulation\b'
+      - 'technology'
+
+  - name: Operations / Registrar / Student Affairs
+    priority: 4
+    require_leadership_word: true
+    include_regex:
+      - 'operations'
+      - 'registrar'
+      - 'student (?:affairs|services|life|success|support|records)'
+      - 'enrollment'
+      - 'admissions?'
+      - 'financial aid'
+      - 'chief of staff'
+      - 'chief operating'
+      - '(?-i:\bCOO\b)'
+      - '\badministrat'
+      - 'academic (?:support|services|administration)'
+      - 'career advising'
+
+  - name: General leadership
+    priority: 5
+    require_leadership_word: false
+    include_regex:
+      - '\b(?:vice |associate |assistant |senior associate |executive )?dean\b'
+      - '\bdirector\b'
+      - '\bchief\b'
+      - '\bchair(?:man|woman|person)?\b'
+      - '\bregistrar\b'
+      - '\bofficer\b'
+      - '\b(?:vice )?provost\b'
+      - '\b(?:vice )?president\b'
+
+# Words that make a title count as a "leadership" title (used by
+# require_leadership_word). Regex fragments, matched as whole words.
+# manager / coordinator are included so you also get the staff who run things;
+# remove them to keep only senior leaders.
+leadership_words:
+  - 'dean'
+  - 'director'
+  - 'chief'
+  - 'chair(?:man|woman|person)?'
+  - 'head'
+  - 'officer'
+  - 'provost'
+  - 'president'
+  - 'registrar'
+  - 'manager'
+  - 'coordinator'
+  - 'administrator'
+  - 'lead'
+  - 'leader'
+  - 'executive'
+  - 'CIO|CTO|COO'
+
+# Extra role nouns that make a line LOOK like a job title (in addition to
+# leadership_words). They do not satisfy require_leadership_word.
+title_words:
+  - 'specialist'
+  - 'designer'
+  - 'analyst'
+  - 'technologist'
+  - 'architect'
+  - 'liaison'
+  - 'advisor'
+  - 'adviser'
+  - 'consultant'
+  - 'engineer'
+  - 'developer'
+  - 'supervisor'
+
+# A title matching any keep_regex is never excluded (beats exclude_regex).
+keep_regex:
+  - 'undergraduate medical education'
+  - '(?-i:\bUME\b)'
+  - 'medical student education'
+  - '^(?:the )?dean$'
+  - '^dean,?\s+(?:of\s+)?(?:the\s+)?(?:school|college)\s+of\s+(?:osteopathic\s+)?medicine\b'
+  - '\bdean of (?:the )?(?:school|college) of (?:osteopathic )?medicine\b'
+
+# Titles matching any of these are dropped (unless keep_regex matched).
+exclude_regex:
+  # GME. Negative lookbehind keeps "Undergraduate Medical Education".
+  - '(?<!under)graduate medical education'
+  - '(?-i:\bGME\b)'
+  - '\bresiden(?:cy|cies|t|ts)\b'
+  - '\bfellowships?\b'
+  - '\binternship'
+  - 'continuing (?:medical |professional )?education'
+  - '(?-i:\b(?:CME|CPD)\b)'
+  # PhD / graduate school
+  - '(?<!under)graduate (?:studies|school|programs?|education|biomedical)'
+  - '\bpost-?doc'
+  # research
+  - '\bresearch\b'
+  - 'clinical trials'
+  # advancement / development (fundraising) - "Faculty Development" survives
+  - '\badvancement\b'
+  - '\b(?:alumni|donor|fund|business|resource) development\b'
+  - '\bdevelopment (?:officer|director|office)\b'
+  - '\bdirector of (?:development|philanthropy)\b'
+  - '^development\b'
+  - 'philanthrop'
+  - 'alumni relations'
+  - 'fundrais'
+  # HR
+  - 'human resources'
+  - '(?-i:\bHR\b)'
+  - '\bpayroll\b'
+  - '\btalent\b'
+  # communications / marketing
+  - '\bcommunications?\b'
+  - '\bmarketing\b'
+  - 'public relations'
+  - 'media relations'
+  # finance (financial aid is kept: it is student services)
+  - '\bfinance\b'
+  - '\bfinancial (?!aid)'
+  - '(?-i:\bCFO\b)'
+  - '\bbudget'
+  - '\baccounting\b'
+  - '\bcontroller\b'
+  - '\bprocurement\b'
+  - 'business (?:affairs|office)'
+  # other schools
+  - '\bnursing\b'
+  - '\bdental\b|\bdentistry\b'
+  - '\bpharmac'
+  - '\bveterinar'
+  # patient care / hospital operations
+  - '\bpatients?\b'
+  - '\bhospitals?\b'
+  - 'health system'
+  - 'clinical (?:operations|affairs|informatics|services|quality)'
+  - 'chief medical officer'
+  - '(?-i:\bCMO\b)'
+  - 'chief nursing'
+  - '\bmedical director\b'
+  - 'service line'
+  - 'faculty practice|practice plan'
+  # clinical division leadership and retirees
+  - '\bdivision (?:chief|director|head)\b'
+  - '\bchief,? (?:of )?(?:the )?division\b'
+  - '\bsection (?:chief|head)\b'
+  - '\bemerit(?:us|a)\b'
+
+# Lines matching these are never treated as job titles (section headings etc.).
+non_title_regex:
+  - '^(?:the )?(?:office|department|division|center|centre|school|college|program|unit|institute|committee|council)s? (?:of|for)\b'
+  - "\\b(?:dean|director|president|provost|chair)'s\\b"
+  - "\\b(?:dean|director|president|provost|chair)s'\\b"
+  - '^(?:meet|message|letter|note|welcome|about|contact|from|search|find|view|read|more|see|our|learn|apply|support|give|visit|join|news|upcoming)\b'
+  - '\b(?:search|apply|donate|login|log in|sign in|subscribe|register now)\b'
+  - '^(?:leadership|administration|faculty|staff|people|directory|team)$'
+  - '(?:deans|directors|chairs|officers|leaders|administrators|coordinators|managers|staff|team)$'
+  - '\b(?:awards?|award recipients?|prize|lecture|symposium|seminar|webinar|conference|newsletter|podcast)\b'
+  - '\bsearch committee\b'
+  - '\bposition (?:description|announcement)\b|\bjob (?:posting|opening)s?\b|\bvacanc'
+
+# Words that can never be part of a person name (lowercase). A candidate name
+# containing any of these is rejected ("Medical Education", "Learn More",
+# "Office of the Dean" ...).
+non_name_words: [
+  about, academic, academics, access, accreditation, address, admin, administration, admissions, advising,
+  affairs, alumni, and, annual, apply, assessment, assistant, associate, award, awards, back, biochemistry,
+  biomedical, blog, board, building, calendar, campus, care, career, careers, center, centre, chair, chief,
+  clinic, clinical, college, committee, community, contact, council, counseling, course, courses, curriculum,
+  dean, deans, department, development, diversity, directions, director, directory, division, donate,
+  education, educational, email, emergency, events, executive, explore, faculty, family, featured, fellowship,
+  find, for, foundation, from, general, give, giving, global, graduate, guide, health, help, history, home,
+  hospital, hours, how, inclusion, information, institute, internal, international, introduction, join,
+  learn, leadership, learning, library, links, location, map, match, medical, medicine, meet, menu, message,
+  mission, more, neurology, news, now, of, office, officer, online, osteopathic, our, overview, pathology,
+  pediatrics, people, phone, physicians, policies, policy, president, primary, profile, program, programs,
+  provost, psychiatry, public, quick, radiology, read, registrar, research, residency, resources, room, rural,
+  school, science, sciences, search, see, services, site, skip, social, staff, stories, student, students,
+  studies, suite, support, surgery, team, technology, the, to, today, toggle, tour, training, university,
+  update, upcoming, us, view, vision, visit, wellness, welcome, what, who, why, with, year, your, contents,
+  avenue, floor, fax, tel, menu, close, open, video, watch, share, print, download, submit,
+  section, sections, main, content, navigation, footer, header, login, portal, resources, forms, initiative,
+  initiatives, partners, partnership, partnerships, alliance, association, society, journal, magazine, press,
+  welcome, outreach, opportunities, opportunity, policy, report, reports, strategic, plan, values, history,
+  anatomy, physiology, pharmacology, microbiology, immunology, genetics, oncology, cardiology, dermatology,
+  obstetrics, gynecology, ophthalmology, orthopaedics, orthopedics, urology, anesthesiology, emergency,
+  population, epidemiology, biostatistics, bioethics, humanities, ethics, simulation, lab, laboratory,
+  medicine's, ume, gme, md, phd, lcme, coca, technologies, systems, operations, it, coordinator, manager,
+  specialist, administrator, liaison, analyst, designer, advisor, professor, instructor, lecturer, fellow,
+  emeritus, emerita, interim, acting, senior, vice, deputy, head, lead, leaders, all, by, in, "on", at, a, an
+]
+
+# Credentials stripped from names into the 'credentials' column (case-sensitive,
+# dots ignored, so M.D. == MD). Unknown ALL-CAPS-ish tokens after a comma
+# (e.g. ", MHPE") are also treated as credentials automatically.
+credentials: [
+  MD, DO, PhD, MEd, MPH, MBA, MS, MSc, MA, EdD, MHPE, MSEd, MHA, MHS, MSW, MPA, JD, PharmD, DrPH, ScD, DMD, DDS,
+  RN, BSN, MSN, DNP, NP, PA, PA-C, MBBS, MBChB, FACP, FAAP, FACS, FAAFP, FACEP, FACOG, FRCPC, FRCP, FAHA, FACC,
+  FCCP, FAAN, FASN, FIDSA, FAAN, CHSE, CPA, PsyD, MSCI, MSHPE, MHPEd, MAEd, MPhil, MFA, BS, BA, LCSW, CHES, MMSc,
+  MMS, MPP, MSPH, MSHP, MSCR, FHM, SFHM, CMQ, CPHQ, FAOASM, FACOI, FACOFP, FAOCOPM, FAMIA, FACMI, FAMEE, LLM,
+  EdS, MLIS, MLS, AHIP, PMP, CISSP, CHCIO, CPHIMS, CAHIMS, MSIT, MSIS, CCRP, DABR, DABFM, FAANS, FASGE, FCAP, FASCP,
+  Jr, Sr, II, III, IV
+]
+
+# Email local-parts that are offices, not people. These go to office_email,
+# never to a person's email column.
+generic_email_regex:
+  - '^(?:info|contact|office|admin|hello|help|helpdesk|support|webmaster|web|it|itsupport|servicedesk|inquiries|questions|feedback|noreply|no-reply)$'
+  - '^(?:med|md|som|com)[-._]?(?:ed|education|students?|admissions?|registrar|office)'
+  - '(?:^|[-._])(?:office|deans?|deansoffice|ume|gme|cme|curriculum|registrar|admissions?|students?|affairs|education|edtech|meded|osa|oasa|osas|ome|oume|lcme|accreditation|assessment|evaluation|records|enrollment|finaid|financialaid|program|programs|clerkships?|events|news|communications|marketing|alumni|giving|it|tech|informatics|simulation|library|hr)(?:$|[-._0-9])'
+  - '(?:office|affairs|education|admissions|program|programs|services|support|center|dept|team|desk)$'
+
+# -----------------------------------------------------------------------------
+# Finding pages: link anchor text (full weight) and URL path (x0.6) are scored
+# with these keyword weights. Links scoring below crawl.min_link_score are not
+# followed. Matched as whole words, case-insensitive.
+# -----------------------------------------------------------------------------
+link_keywords:
+  leadership: 10
+  leadership team: 4
+  senior leadership: 4
+  our leadership: 4
+  administration: 8
+  administrative: 4
+  dean's office: 9
+  deans office: 9
+  office of the dean: 9
+  deans: 7
+  medical education: 9
+  undergraduate medical education: 6
+  ume: 8
+  md program: 6
+  do program: 6
+  curriculum: 6
+  assessment: 4
+  evaluation: 3
+  accreditation: 4
+  educational technology: 7
+  academic technology: 6
+  instructional technology: 6
+  informatics: 3
+  academic affairs: 8
+  educational affairs: 8
+  student affairs: 5
+  registrar: 5
+  staff: 5
+  faculty and staff: 3
+  our team: 6
+  our people: 6
+  meet the team: 6
+  people: 4
+  directory: 5
+  contact: 3
+  contact us: 2
+  about: 2
+  about us: 2
+  who we are: 4
+  education: 3
+  offices: 3
+  team: 3
+  administrators: 6
+  executive: 3
+
+# Links (absolute URL) matching any of these are never followed.
+bad_link_regex:
+  - '\.(?:pdf|docx?|pptx?|xlsx?|csv|jpe?g|png|gif|svg|webp|zip|mp[34]|mov|avi|ics|rss|xml|json|txt)(?:[?#]|$)'
+  - '/(?:news|newsroom|events?|calendar|stories|blog|blogs|podcasts?|videos?|press|press-releases|magazine|giving|give|donate|apply|login|log-in|signin|sign-in|sso|cas|shibboleth|search|tags?|category|categories|print|feed|share|wp-json|wp-admin|wp-login|user|cart|shop|store|jobs|careers|employment)(?:[/?#]|$)'
+  - '(?:linkedin|facebook|twitter|instagram|youtube|tiktok|flickr|pinterest|vimeo|doximity|healthgrades)\.com'
+  - '//x\.com/'
+  - 'mychart|find-a-doctor|findadoctor|find-a-provider|/providers?/|/physicians?/|/doctors?/|clinicaltrials|patient-care|/locations?/|/appointments?'
+  - '[?&](?:page|sort|filter|q|search|query|keys|s)='
+  - '(?:\?|&)(?:share|replytocom|ical|format)='
+  - '/(?:node|taxonomy)/\d+/(?:edit|delete)'
+  - '/(?:20\d\d|19\d\d)/\d\d/'                   # dated news archives
+
+# Common paths tried on each school domain (relative to the start URL's path
+# when the start URL has one, e.g. https://x.edu/medicine + /leadership).
+probe_paths:
+  - /leadership
+  - /about/leadership
+  - /about-us/leadership
+  - /about/leadership-team
+  - /about/administration
+  - /administration
+  - /about/deans-office
+  - /deans-office
+  - /office-of-the-dean
+  - /about/office-of-the-dean
+  - /about/our-leadership
+  - /education/leadership
+  - /medical-education
+  - /medical-education/leadership
+  - /education/medical-education
+  - /education/md-program
+  - /md-program
+  - /ume
+  - /offices/medical-education
+  - /academic-affairs
+  - /student-affairs
+  - /directory
+  - /about/directory
+  - /contact
+  - /contact-us
+
+# -----------------------------------------------------------------------------
+crawl:
+  max_pages: 50            # page fetches per school (incl. failed probes)
+  max_depth: 3             # link hops from the start URL(s)
+  delay_seconds: 1.0       # min seconds between requests to the same host
+  workers: 4               # schools crawled in parallel (one school per task)
+  timeout: 20              # seconds per request
+  respect_robots: true     # honor robots.txt (leave this on)
+  max_crawl_delay: 30      # cap for a site's robots.txt Crawl-delay
+  min_link_score: 4        # minimum link_keywords score to follow a link
+  probe_score: 5           # queue priority of probe_paths (links score above/below)
+  js_text_threshold: 400   # pages with less visible text than this are flagged as JS-rendered
+  max_page_bytes: 4000000
+  user_agent: 'MedSchoolContactsBot/1.0 (+public-page survey research; contact: {contact})'
+
+extraction:
+  emit_title_only_rows: true     # output a row for a target title with no name (confidence low)
+  title_only_max_priority: 4     # ...only for categories at or above this priority
+  max_titles_per_person: 4       # more titles than this in one block -> confidence low
+  max_block_chars: 1500          # largest element treated as one person's card
+
+# DuckDuckGo HTML search (no API key). Used only to resolve blank URLs and for
+# one site-restricted fallback query when no priority-1 person was found.
+search:
+  enabled: true
+  engine_url: https://html.duckduckgo.com/html/
+  resolve_query: '{name} official website'
+  fallback_query: 'site:{domain} "medical education" associate dean'
+  fallback_results: 5
+  aggregator_domains: [wikipedia.org, usnews.com, aamc.org, niche.com, linkedin.com, facebook.com, twitter.com,
+                       x.com, instagram.com, youtube.com, collegevine.com, shemmassianconsulting.com, prospectivedoctor.com,
+                       mappd.com, bemo.com, admissionsgenie.com, medschoolcoach.com, studentdoctor.net, reddit.com,
+                       quora.com, glassdoor.com, indeed.com, crunchbase.com, zoominfo.com, rocketreach.co,
+                       doximity.com, healthgrades.com, cappex.com, collegesimply.com, petersons.com, princetonreview.com,
+                       aacom.org, choosedo.org, lcme.org, msar.aamc.org, bing.com, google.com, duckduckgo.com,
+                       yelp.com, mapquest.com, britannica.com, wikiwand.com]
+
+infer_emails:
+  enabled: false           # --infer-emails turns this on
+  min_examples: 2          # listed emails that must share a pattern before guessing
+
+output:
+  dir: output
+  columns: [school, state, degree, name, credentials, title, role_category, priority, email, email_source,
+            office_email, phone, profile_url, confidence, source_url, school_url, date_pulled]
+  priorities: [1, 2, 3, 4, 5]     # which role priorities to keep
+  min_confidence: low             # low | medium | high
+  row_mode: person                # person (titles joined with " | ") | person_title (one row per title)
+
+# -----------------------------------------------------------------------------
+# Profiles: named presets, selected with --profile NAME. Same structure as the
+# top level; merged over everything above (lists replace).
+# -----------------------------------------------------------------------------
+profiles:
+  ume_only:
+    output: {priorities: [1]}
+  targets_only:
+    output: {priorities: [1, 2, 3, 4]}
+  tech_buyers:
+    output: {priorities: [1, 2, 3]}
+    link_keywords:
+      educational technology: 10
+      information technology: 7
+      informatics: 6
+      technology: 4
+  all_leadership:
+    output: {priorities: [1, 2, 3, 4, 5], min_confidence: low}
+  high_confidence:
+    output: {min_confidence: medium, row_mode: person_title}
+  quick:
+    crawl: {max_pages: 20, max_depth: 2}
