@@ -4,3 +4,4 @@ __pycache__/
 *.bak.csv
 *.tmp
 .venv/
+medscraper-project.zip
