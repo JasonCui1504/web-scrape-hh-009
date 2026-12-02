@@ -4,22 +4,67 @@ Crawls US medical school websites (public pages only) and builds a list of peopl
 contact for a survey: names, titles, emails, phones and profile links, with a role category,
 priority, and confidence for every row. Everything it looks for is set in `config.yaml`.
 
-New to this? Read **[HOW_IT_WORKS.md](HOW_IT_WORKS.md)** first. It's a plain-English,
-step-by-step walkthrough.
+* New to this? Read **[HOW_IT_WORKS.md](HOW_IT_WORKS.md)** first. It's a plain-English,
+  step-by-step walkthrough.
+* Want to read or change the code? **[CODE_GUIDE.md](CODE_GUIDE.md)** explains every
+  module, the main algorithms and the Python features used.
+
+### What's in this folder
+
+| Path | Purpose |
+|---|---|
+| `scraper.py` | The program you run (command-line options, parallel runs). |
+| `medscraper/` | The code, split into small modules: see CODE_GUIDE.md. |
+| `config.yaml` | Every rule and setting, with comments. Edit this to customize. |
+| `schools.csv` | The list of schools (name, state, url, alt_url, degree). |
+| `test_extract.py` | Offline tests. |
+| `*.bat` | Double-click helpers for Windows. |
+| `requirements.txt` | The Python packages needed. |
 
 ---
 
-## 1. Setup (Windows ThinkPad)
+## 1. Setup on Windows (one time, ~5 minutes)
 
-1. Install Python 3.10+ from python.org. On the first installer screen, tick **"Add python.exe to PATH"**.
-2. Open **PowerShell** in this folder (Shift + right-click the folder, then "Open PowerShell window here").
-3. Install the four required packages:
+1. **Install Python** (3.10 or newer) from <https://www.python.org/downloads/>.
+   On the first installer screen, tick **"Add python.exe to PATH"**, then click *Install Now*.
+2. **Get this folder onto the laptop.** On GitHub use *Code → Download ZIP*, then right-click
+   the ZIP → *Extract All*. Put it somewhere simple, e.g. `C:\Users\you\medscraper`.
+3. **Double-click `setup_windows.bat`.** It creates a private Python environment (a
+   `.venv` folder) and installs the packages. Re-running it is harmless.
+4. **Double-click `run_tests.bat`.** The last line should say `OK`. No internet needed.
+
+That's it. Day to day you only need these double-click files:
+
+| File | What it does |
+|---|---|
+| `run_sample.bat` | Crawl 10 random schools (asks for your email). About 10 minutes. |
+| `run_all.bat` | Crawl every school in `schools.csv`. About 2–3 hours. Keep the laptop plugged in and set it not to sleep. |
+| `rerun_followups.bat` | Re-run only the schools that need attention (after you fix URLs in the report). |
+| `run_tests.bat` | Offline self-check. |
+
+Results appear in the **`output`** folder. **Close `contacts.csv` in Excel before
+running again.** Excel locks open files; the program will tell you if that's the problem.
+Press **Ctrl+C** in the black window to stop early: everything finished so far is saved.
+
+### Using the command line instead (more options)
+
+Open PowerShell in the folder (in File Explorer, click the address bar, type `powershell`,
+press Enter), activate the environment, then run commands:
 
 ```bash
-python -m pip install -r requirements.txt
+.venv\Scripts\activate
 ```
 
-Optional extras:
+```bash
+python scraper.py --help
+```
+
+If PowerShell refuses to run `activate` ("running scripts is disabled"), use Command Prompt
+(`cmd`) instead, or run `.venv\Scripts\python.exe scraper.py ...` directly.
+
+Mac/Linux: same commands, but use `python3 -m venv .venv` and `source .venv/bin/activate`.
+
+Optional extras (`setup_windows.bat` already installs the first):
 
 ```bash
 python -m pip install openpyxl
@@ -33,14 +78,8 @@ python -m pip install playwright
 python -m playwright install chromium
 ```
 
-`openpyxl` adds `contacts_by_school.xlsx`. Playwright enables `--js` for sites that load
+`openpyxl` adds `contacts_by_school.xlsx`. Playwright enables `--js` for sites that build
 their staff lists with JavaScript.
-
-4. Check that everything works. The tests need no internet and should end with `OK`:
-
-```bash
-python -m unittest test_extract -v
-```
 
 ## 2. Running it
 

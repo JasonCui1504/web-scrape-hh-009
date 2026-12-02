@@ -200,3 +200,21 @@ opens those pages in a real (invisible) browser before reading them.
 Visit each school's site politely, find the pages most likely to list leaders, recognize
 each person's card without mixing up neighbours, keep only the roles you care about, rate
 how sure it is, save as it goes, and hand you a to-do list for the sites it couldn't read.
+
+---
+
+### Where each step lives in the code
+
+| Step | File |
+|---|---|
+| 1. Read the list of schools | `medscraper/schools.py` |
+| 2. Load the rulebook | `config.yaml`, `medscraper/settings.py`, `medscraper/rules.py` |
+| 3. Permission and politeness | `medscraper/fetcher.py` |
+| 4. Find the right pages | `medscraper/crawler.py`, `medscraper/links.py`, `medscraper/search.py` |
+| 5. Spot the people | `medscraper/page_reader.py`, `medscraper/text_tools.py` |
+| 6. Sort into categories | `medscraper/rules.py` (`classify`) |
+| 7. Merge and rate confidence | `medscraper/results.py` |
+| 8. Save as it goes | `medscraper/output_files.py`, `scraper.py` |
+| 9–10. Report and reruns | `medscraper/crawler.py`, `medscraper/schools.py` |
+
+For a programmer's tour of the code, see [CODE_GUIDE.md](CODE_GUIDE.md).

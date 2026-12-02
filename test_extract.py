@@ -1,5 +1,26 @@
-"""Offline tests for scraper.py (no network). Run:  python -m unittest test_extract -v
-(or `pytest test_extract.py` if you have pytest)."""
+"""
+Offline tests for the scraper. No internet needed.
+
+Run them with:      python -m unittest test_extract -v
+(or double-click run_tests.bat on Windows; or `pytest test_extract.py` if you have pytest)
+
+How these tests work: each test builds a tiny fake web page (an HTML string), runs the
+real extractor on it, and checks what came out. If you change a rule in config.yaml
+or the code, run these again; a failing test names the layout or rule that broke.
+
+To add your own case: copy a test below, paste the HTML from the page that went wrong
+(simplified), and assert what you expected.
+
+Test groups:
+    CardLayouts      one test per page layout (cards, one-liners, tables, lists...)
+    Classification   which category a job title lands in
+    Names            what counts as a person's name
+    Emails           which email is given to whom
+    RowsAndConfig    merging duplicates, confidence, config overrides and validation
+    Links            link scoring and site boundaries
+    SchoolSelection  --n/--seed, filters, --only-from
+    Plumbing         the crawl queue, email patterns, crash-safe output
+"""
 import copy
 import os
 import tempfile
@@ -413,6 +434,50 @@ class SchoolSelection(unittest.TestCase):
             args = S.parse_args(["--only-from", rp, "--status", "no_contacts,partial"])
             sel = S.select_schools(schools, args)
             self.assertEqual([(s["name"], s["url"]) for s in sel], [("Alpha", "https://alpha.edu/leadership")])
+
+
+class Plumbing(unittest.TestCase):
+    def test_page_queue_pops_highest_score_first_and_ties_in_order(self):
+        from medscraper.crawler import PageQueue
+        q = PageQueue()
+        q.push("a", 5, 1, "link")
+        q.push("b", 10, 1, "link")
+        q.push("c", 5, 1, "link")
+        self.assertEqual([q.pop()[0], q.pop()[0], q.pop()[0]], ["b", "a", "c"])
+        self.assertIn("a", q.seen)
+
+    def test_email_username_patterns(self):
+        from medscraper.results import make_email_username
+        self.assertEqual(make_email_username("flast", "jane", "doe"), "jdoe")
+        self.assertEqual(make_email_username("first.last", "jane", "doe"), "jane.doe")
+        self.assertEqual(make_email_username("lastf", "jane", "doe"), "doej")
+
+    def test_output_writer_merges_rerun_and_keeps_backup(self):
+        from medscraper.output_files import OutputWriter, read_csv
+        with tempfile.TemporaryDirectory() as d:
+            cols = ["school", "name", "priority"]
+            w = OutputWriter(d, cols)
+            w.write([{"school": "A", "name": "Ann Lee", "priority": 1}], {"name": "A", "status": "ok"})
+            w.write([{"school": "B", "name": "Bo Chen", "priority": 2}], {"name": "B", "status": "partial"})
+            w.finalize(make_xlsx=False)
+            # re-run school B only: A's rows are kept, B's are replaced
+            w = OutputWriter(d, cols, merge_school_names=["B"])
+            w.write([{"school": "B", "name": "Cy Young", "priority": 1}], {"name": "B", "status": "ok"})
+            contacts, report, _ = w.finalize(make_xlsx=False)
+            self.assertEqual([r["name"] for r in contacts], ["Ann Lee", "Cy Young"])
+            self.assertEqual([(r["name"], r["status"]) for r in report], [("A", "ok"), ("B", "ok")])
+            self.assertTrue(os.path.exists(os.path.join(d, "contacts.bak.csv")))
+            self.assertEqual(len(read_csv(os.path.join(d, "contacts.bak.csv"))), 2)
+
+    def test_schools_file_found_from_another_folder(self):
+        from medscraper.schools import find_input_file
+        here = os.getcwd()
+        with tempfile.TemporaryDirectory() as d:
+            os.chdir(d)
+            try:
+                self.assertTrue(os.path.exists(find_input_file("schools.csv")))
+            finally:
+                os.chdir(here)
 
 
 if __name__ == "__main__":
