@@ -158,6 +158,8 @@ class Rules:
                 "priority": category["priority"],
                 "require": bool(category.get("require_leadership_word", False)),
                 "include": _compile_all(category["include_regex"]),
+                # a title matching skip_regex skips this category (e.g. keep provosts at priority 5)
+                "skip": _compile_all(category.get("skip_regex") or []),
             })
 
         extraction = config["extraction"]
@@ -227,6 +229,8 @@ class Rules:
         for category in self.categories:
             if category["require"] and not result.leadership_word:
                 continue
+            if _any_match(category["skip"], text):
+                continue
             for pattern, regex in category["include"]:
                 if regex.search(text):
                     result.category = category["name"]
@@ -292,7 +296,10 @@ class Rules:
                     hits.append(pattern)
             requirement = " (requires leadership word)" if category["require"] else ""
             header = f"  [{category['priority']}] {category['name']}{requirement}"
-            if hits and category["require"] and not result.leadership_word:
+            skipped_by = [p for p, rx in category["skip"] if rx.search(text)]
+            if hits and skipped_by:
+                lines.append(f"{header}: include matched {hits} but skip_regex {skipped_by} -> skipped")
+            elif hits and category["require"] and not result.leadership_word:
                 lines.append(f"{header}: include matched {hits} but no leadership word -> skipped")
             elif hits:
                 lines.append(f"{header}: matched {hits}")

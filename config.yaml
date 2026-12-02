@@ -21,25 +21,38 @@
 #   leadership_words below (stops "Professor of Medical Education" matching).
 # -----------------------------------------------------------------------------
 role_categories:
+  # Targets for the UME software survey: people who run or buy for the five UME modules
+  # (accreditation tracking, curriculum mapping, evaluations, student management,
+  # enrollment & scheduling). Clerkship/course faculty, simulation, admissions and
+  # administrative staff are deliberately NOT targets.
+  #
+  # skip_regex (optional): a title matching one of these skips THIS category and keeps
+  # going down the list. Used to keep provosts at priority 5.
+
   - name: UME leadership
     priority: 1
     require_leadership_word: true
+    skip_regex: ['\bprovost\b']
     include_regex:
       - 'undergraduate medical'
       - '(?-i:\bUME\b)'
       - 'medical education'
       - 'medical student education'
-      # academic/educational affairs count only at dean/provost level, not a department vice chair
-      - '\b(?:dean|provost|vice president)\b[^|]*\b(?:academic|educational) affairs'
+      # academic/educational affairs count at dean level (not a department vice chair)
+      - '\bdean\b[^|]*\b(?:academic|educational) affairs'
+      - '^(?:associate |assistant )?director,? (?:of )?(?:academic|educational) affairs\b'
       - '\b(?:md|do) program'
       - 'doctor of (?:osteopathic )?medicine program'
-      - '\bdean\b[^,;|]*\beducation\b'          # "Vice Dean for Education"
+      # "Vice Dean for Education" (but not clinical/simulation/interprofessional education)
+      - '\bdean\b[^,;|]*\b(?<!clinical )(?<!simulation )(?<!interprofessional )(?<!health )education\b'
       - '\beducation\b[^,;|]*\bdean\b'          # "Education Dean"
       - '\b(?:chief|director of) education\b'
+      - '\bcampus dean\b'                       # regional campus deans run the MD program there
 
-  - name: Curriculum / Assessment
+  - name: Curriculum / Assessment / Accreditation
     priority: 2
     require_leadership_word: true
+    skip_regex: ['\bprovost\b']
     include_regex:
       - 'curricul'
       - 'assessment'
@@ -48,62 +61,54 @@ role_categories:
       - '(?-i:\bLCME\b)'
       - '(?-i:\bCOCA\b)'                        # DO-school accreditor
       - 'competenc'
-      - '\bclerkships?\b'
-      - 'pre-?clerkship'
-      - 'pre-?clinical'
       - 'educational (?:quality|improvement|excellence)'
+      - 'continuous (?:quality )?improvement'
+      # deans who run phases of the MD curriculum
+      - '\bdean\b[^;|]*\bclinical (?:education|learning|experiences?)\b'
+      - '\bdean\b[^;|]*\bbasic sciences?\b'
+      - '\bphase (?:[1-4]|i{1,3}|iv)\b'
 
   - name: Ed Tech / IT
     priority: 3
     require_leadership_word: false             # keeps "Instructional Designer" etc.
+    skip_regex: ['\bprovost\b']
     include_regex:
       - 'educational technolog'
       - 'education technolog'
       - 'learning technolog'
       - 'academic technolog'
+      - 'curriculum technolog'
       - 'instructional (?:technolog|design)'
       - 'informatics'
       - '(?-i:\bCIO\b)'
       - '(?-i:\bCTO\b)'
       - 'chief (?:information|technology|digital)'
       - 'information (?:technolog|services|systems)'
-      - '(?-i:\bIT\b)'
       - 'e-?learning'
       - 'digital (?:learning|education)'
       - 'learning (?:management|systems|innovation)'
-      - '\bsimulation\b'
-      - 'technology'
 
-  - name: Operations / Registrar / Student Affairs
+  - name: Registrar / Scheduling / Student Affairs
     priority: 4
     require_leadership_word: true
+    skip_regex: ['\bprovost\b']
     include_regex:
-      - 'operations'
-      - 'registrar'
-      - 'student (?:affairs|services|life|success|support|records)'
+      - '\bregistrar\b'                         # the head registrar (assistants are excluded)
+      - 'scheduling'
+      - 'clerkship (?:administration|operations)'
+      - 'student (?:affairs|records)'
       - 'dean of students'
-      - 'enrollment'
-      - 'admissions?'
-      - 'financial aid'
-      - 'chief of staff'
-      - 'chief operating'
-      - '(?-i:\bCOO\b)'
-      - '\badministrat'
-      - 'academic (?:support|services|administration)'
-      - 'career advising'
 
-  - name: General leadership
+  - name: Dean / Provost
     priority: 5
     require_leadership_word: false
     include_regex:
-      - '\b(?:vice |associate |assistant |senior associate |executive )?dean\b'
-      - '\bdirector\b'
-      - '\bchief\b'
-      - '\bchair(?:man|woman|person)?\b'
-      - '\bregistrar\b'
-      - '\bofficer\b'
-      - '\b(?:vice )?provost\b'
-      - '\b(?:vice )?president\b'
+      # the medical school's own dean (not associate/assistant deans)
+      - '^(?:the )?(?:(?:vice|senior vice|executive vice|acting|interim|founding)\s+)?dean\b'
+      - '\bdean of (?:the )?(?:school|college) of (?:osteopathic )?medicine\b'
+      - '\b(?:medical college|school of medicine|college of medicine) dean\b'
+      - 'chief academic officer[^;|]*\bdean\b|\bdean\b[^;|]*chief academic officer'
+      - '\bprovost\b'
 
 # Words that make a title count as a "leadership" title (used by
 # require_leadership_word). Regex fragments, matched as whole words.
@@ -274,12 +279,25 @@ exclude_regex:
   - 'student services (?:coordinator|manager|program|specialist|assistant)|campus administrator'
   - 'business operations coordinator|test administration|transfer credit|articulation'
   # admissions and registrar staff (admissions deans/directors are kept)
-  - '\bregistrar'
+  - '(?:assistant|associate|deputy) registrar|registrar.?s office|registrar (?:coordinator|specialist|assistant|associate)'
   - '^(?![^;|]*\b(?:dean|director|chief)\b)[^;|]*\b(?:admissions?|recruitment|enrollment)\b'
   # analytics and reporting
   - 'institutional (?:analysis|research|analytics)|\banalytics\b|\breporting\b'
   # simulation staff (simulation deans and directors are kept)
-  - '^(?![^;|]*\b(?:dean|director)\b)[^;|]*\bsim(?:ulation)?\b'
+  - '\bsimulation\b|\bsim (?:center|lab|operations)\b'
+  # --- UME survey focus (fourth review) ---
+  # clerkship directors/coordinators and course directors (scheduling roles are kept)
+  - '^(?![^;|]*schedul)[^;|]*(?:\bclerkship (?:director|co-director|coordinator)|(?:director|coordinator)\b[^;|]*\bclerkship|\(clerkships?\))'
+  - '\bcourse (?:co-)?director|\bco-director\b'
+  # admissions, enrollment management, recruitment, student success (combined student-affairs roles kept)
+  - '^(?![^;|]*student affairs)[^;|]*\b(?:admissions?|enrollment management|recruitment|student success)\b'
+  # executives who won't know UME software (deans and provosts are kept at priority 5)
+  - '^(?![^;|]*\b(?:dean|provost|information|technolog|academic)\b)[^;|]*\bvice president\b'
+  - '^(?![^;|]*\bdean\b)[^;|]*\b(?:chief operating|chief administrative|health affairs|health operations)\b'
+  - '(?-i:\bCOO\b)'
+  # GME role labels, extracurricular tracks, former roles
+  - 'designated institutional official|extracurricular|\bpast\b|\bformer\b'
+  - '\bcounseling\b|\bclinic for\b'
   # junior IT staff (the CIO / Assistant Dean for IT are kept)
   - '(?:network|systems?|desktop|server|help ?desk|support|computer)(?: and systems?)? (?:administrator|technician|specialist|consultant|analyst|engineer)'
   - '(?-i:\bIT\b) (?:consultant|manager|specialist|technician|analyst|support)'

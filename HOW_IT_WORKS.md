@@ -24,15 +24,22 @@ second website, and whether it is an MD or DO school.
 
 Everything the tool "knows" lives in `config.yaml`, a plain text file you can edit:
 
-* **Which jobs you care about**, in five groups ranked by importance:
-  1. Medical-education leaders (e.g. "Associate Dean for Undergraduate Medical Education")
-  2. Curriculum and assessment (e.g. "Director of Assessment", "LCME accreditation lead")
-  3. Education technology and IT (e.g. "Director of Educational Technology", "CIO")
-  4. Operations, registrar, student affairs
-  5. Any other dean, director, chair, chief, provost or president, so you can see the
-     whole leadership team
+* **Which jobs you care about**, in five groups ranked by importance. They're tuned for a
+  survey of UME software decision-makers: the people who run or buy for accreditation
+  tracking, curriculum mapping, evaluations, student management, and enrollment &
+  scheduling.
+  1. UME and medical-education leaders (e.g. "Associate Dean for Undergraduate Medical
+     Education", "Director of Medical Education", regional campus deans)
+  2. Curriculum, assessment and accreditation (e.g. "Director, Curriculum Mapping",
+     "Faculty Accreditation Lead", "Associate Dean, Clinical Education")
+  3. Education technology and IT (e.g. "Instructional Technologist", "CIO")
+  4. Registrar, scheduling and student affairs (e.g. "Registrar", "Clinical Scheduling
+     Manager", "Associate Dean for Student Affairs")
+  5. The medical school's dean and provosts, kept for reference and escalation
 * **Which jobs to ignore**: residency and GME programs, research, fundraising, HR,
-  marketing, finance, nursing, dental, pharmacy, hospital and patient-care roles.
+  marketing, finance, nursing, dental, pharmacy, hospital and patient-care roles, plus
+  roles that don't decide on UME software: clerkship and course directors, simulation,
+  admissions, administrative staff, executives, and titles with no subject ("Director").
 * **Where to look** on a website: which link words are promising ("Leadership", "Dean's
   Office", "Medical Education") and which are a waste of time ("News", "Apply", "Give").
 * **How hard to work**: pages per school, how long to wait between requests, and so on.
