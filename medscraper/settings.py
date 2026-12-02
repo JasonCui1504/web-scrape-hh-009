@@ -210,6 +210,11 @@ def validate_config(config):
                 errors.append(f"{label}.include_regex: required non-empty list")
             else:
                 _check_regex_list(include, f"{label}.include_regex", errors)
+            if "skip_regex" in category:
+                if not isinstance(category["skip_regex"], list):
+                    errors.append(f"{label}.skip_regex: must be a list")
+                else:
+                    _check_regex_list(category["skip_regex"], f"{label}.skip_regex", errors)
             if "require_leadership_word" in category:
                 if not isinstance(category["require_leadership_word"], bool):
                     errors.append(f"{label}.require_leadership_word: must be true/false")

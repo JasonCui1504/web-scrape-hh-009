@@ -76,12 +76,12 @@ class CardLayouts(unittest.TestCase):
             <li>Robert (Bob) Smith, PhD – Assistant Dean for Assessment and Evaluation</li></ul>"""))
         ppl = people_by_name(res)
         self.assertEqual(ppl["Jane Doe"].titles[0].title, "Associate Dean for Curriculum")
-        self.assertEqual(ppl["Robert Smith"].titles[0].category, "Curriculum / Assessment")
+        self.assertEqual(ppl["Robert Smith"].titles[0].category, "Curriculum / Assessment / Accreditation")
 
     def test_one_line_title_colon_name(self):
         res = extract(page("<p>Dean of Students: Maria Garcia</p><p>Vice Dean for Education: Dr. Alan Turing</p>"))
         ppl = people_by_name(res)
-        self.assertEqual(ppl["Maria Garcia"].titles[0].category, "Operations / Registrar / Student Affairs")
+        self.assertEqual(ppl["Maria Garcia"].titles[0].category, "Registrar / Scheduling / Student Affairs")
         self.assertEqual(ppl["Alan Turing"].titles[0].priority, 1)
 
     def test_table_rows(self):
@@ -191,12 +191,13 @@ class Classification(unittest.TestCase):
         self.assertEqual(self.cat("Director of Educational Technology")[1], 3)
         self.assertEqual(self.cat("Instructional Designer")[1], 3)
         self.assertEqual(self.cat("Chief Information Officer")[1], 3)
-        self.assertIsNone(self.cat("Registrar"))                       # registrar staff: dropped
+        self.assertEqual(self.cat("Registrar")[1], 4)                  # head registrar: kept (owns enrollment)
+        self.assertIsNone(self.cat("Associate Registrar"))             # registrar staff: dropped
         self.assertIsNone(self.cat("Director of Financial Aid"))       # financial aid: dropped
         self.assertEqual(self.cat("Associate Dean for Student Affairs")[1], 4)
-        self.assertEqual(self.cat("Director of Admissions & Recruitment")[1], 4)
-        self.assertEqual(self.cat("Vice Provost"), ("General leadership", 5))
-        self.assertEqual(self.cat("Dean"), ("General leadership", 5))
+        self.assertIsNone(self.cat("Director of Admissions & Recruitment"))   # admissions: not a UME-software role
+        self.assertEqual(self.cat("Vice Provost"), ("Dean / Provost", 5))
+        self.assertEqual(self.cat("Dean"), ("Dean / Provost", 5))
         self.assertIsNone(self.cat("Director of Faculty Development"))
         self.assertIsNone(self.cat("Vice Provost for Faculty Affairs"))      # faculty affairs: dropped
 
@@ -227,7 +228,6 @@ class Classification(unittest.TestCase):
             self.assertIsNone(self.cat(t), t)
         for t, priority in [("Assistant Dean for Information Technology and Chief Information Officer", 3),
                             ("Instructional Technologist/Designer", 3), ("Curriculum Technology Specialist", 3),
-                            ("Dean of Admissions, and Chair of the Admissions Committee", 4),
                             ("Director of Undergraduate Medical Education", 1)]:
             self.assertEqual(self.cat(t)[1], priority, t)
 
@@ -240,12 +240,12 @@ class Classification(unittest.TestCase):
                   "Interim Assistant Dean, Animal Resources", "Grants Administrator", "President & CEO",
                   "Senior Vice President, General Counsel", "Chief Strategy and Growth Officer",
                   "Vice President, Enterprise Planning and Services", "Dean, Arizona College of Optometry",
-                  "Dean, College of Health Sciences, Glendale Campus"]:
+                  "Dean, College of Health Sciences, Glendale Campus",
+                  "Senior Vice President & Chief Operating Officer",          # dropped in the UME-focus review
+                  "MPA Vice President of Administration and Infrastructure"]:
             self.assertIsNone(self.cat(t), t)
         for t, priority in [("Associate Dean for Community Outreach and Medical Education", 1),
-                            ("Executive Vice President for Academic Affairs and Provost", 1),
-                            ("Senior Vice President & Chief Operating Officer", 4),
-                            ("MPA Vice President of Administration and Infrastructure", 4),
+                            ("Executive Vice President for Academic Affairs and Provost", 5),
                             ("Vice President for Information Technology Services and Chief Information Officer", 3),
                             ("Senior Vice President & Provost", 5),
                             ("Dean, Emory University School of Medicine", 5),
@@ -268,11 +268,7 @@ class Classification(unittest.TestCase):
                   "Admissions Manager", "Senior Admissions and Recruitment Coordinator",
                   "Director, Analytics and Reporting", "Simulation Technologist"]:
             self.assertIsNone(self.cat(t), t)
-        for t in ["Assistant Dean for Simulation Education", "Operational Director, Simulation",
-                  "Associate Dean for Admissions and Student Recruitment", "Director of Medical Student Affairs",
-                  "Family Medicine Clerkship Director", "Psychiatry Clerkship Coordinator", "Clerkship Director, Surgery",
-                  "Pre-Clerkship Course Director", "Administrative Coordinator"]:
-            self.assertIsNotNone(self.cat(t), t)
+        self.assertIsNotNone(self.cat("Director of Medical Student Affairs"))
 
     def test_class_year_after_name(self):
         r = S.Rules(BASE_CFG)
@@ -282,10 +278,38 @@ class Classification(unittest.TestCase):
         self.assertFalse(r.is_title("LCME finalized Survey Team Report to SOM Dean"))
         self.assertFalse(r.is_title("Registrar\u2019s Office"))
 
+    def test_ume_survey_focus(self):
+        """Fourth review, after the UME survey brief: targets are the people who run or buy
+        for the UME modules. Clerkship/course faculty, simulation, admissions, admin staff,
+        executives and bare titles are dropped; the school's dean and provosts stay at P5."""
+        for t, priority in [("Director of Undergraduate Medical Education", 1),
+                            ("Campus Dean, MCW-Green Bay", 1),
+                            ("Associate Dean, Clinical Education", 2), ("Assistant Dean, Basic Sciences", 2),
+                            ("Assistant Dean of Clinical Learning", 2), ("Director, Curriculum Mapping & Integration", 2),
+                            ("Faculty Accreditation Lead", 2), ("Assessment Manager", 2),
+                            ("Instructional Technologist/Designer", 3), ("Chief Information Officer", 3),
+                            ("Registrar", 4), ("Clinical Scheduling Manager", 4), ("Associate Dean for Student Affairs", 4),
+                            ("Dean, Emory University School of Medicine", 5), ("Albany Medical College Dean", 5),
+                            ("Provost", 5), ("Associate Provost for Curriculum and Experiential Education", 5),
+                            ("Executive Vice President for Academic Affairs and Provost", 5)]:
+            self.assertEqual(self.cat(t)[1], priority, t)
+        for t in ["Family Medicine Clerkship Director", "Psychiatry Clerkship Coordinator",
+                  "Education Program Coordinator III (Clerkships)", "Course Director", "Pre-Clerkship Co-Director",
+                  "Associate Dean for Simulation Education", "Operational Director, Simulation",
+                  "Associate Dean for Admissions and Student Recruitment", "Admissions Director",
+                  "Associate Dean, Student Success", "Administrative Coordinator", "Assistant to the Dean",
+                  "Chief Operating Officer", "MPA Vice President of Administration and Infrastructure",
+                  "Executive Director, Health Affairs", "Director", "Associate Director", "Program Director",
+                  "Associate Dean", "Senior Associate Dean", "Technology Specialist",
+                  "Associate Dean, Designated Institutional Official", "Associate Dean, Interprofessional Education",
+                  "Program Director, AI in Medicine Extracurricular Track", "Past Interim Dean",
+                  "Coordinator, Clinic for Counseling and Assessment"]:
+            self.assertIsNone(self.cat(t), t)
+
     def test_best_part_of_a_multi_title_line_counts(self):
         line = ("Associate Dean, Curriculum, School of Medicine; Professor of Medicine, "
                 "Vice-Chair for Faculty Development, Department of Medicine")
-        self.assertEqual(self.cat(line), ("Curriculum / Assessment", 2))
+        self.assertEqual(self.cat(line), ("Curriculum / Assessment / Accreditation", 2))
         self.assertEqual(self.cat("Interim Dean, College of Medicine / Professor of Pediatrics, Chair of Pediatrics")[1], 5)
         self.assertIsNone(self.cat("Chair, Department of Surgery | Vice Chair for Faculty Development"))
 
@@ -326,7 +350,7 @@ class Names(unittest.TestCase):
             self.assertEqual(self.r.parse_name(n)[0], n)
 
     def test_residency_pages_are_skipped(self):
-        html = page('<div class="c"><h3>Ann Lee</h3><p>Program Director</p></div>')
+        html = page('<div class="c"><h3>Ann Lee</h3><p>Associate Dean for Curriculum</p></div>')
         self.assertEqual(extract(html, url="https://med.example.edu/education/residency/internal-medicine").people, [])
         self.assertEqual(len(extract(html).people), 1)
 
@@ -361,7 +385,7 @@ class Emails(unittest.TestCase):
         self.assertEqual(ppl["Ann Lee"].email, "")
 
     def test_unmatched_email_in_card_is_kept_but_medium_confidence(self):
-        res = extract(page("""<div class="card"><h3>Katelyn Fisher</h3><p>OB/Gyn Clerkship Director</p>
+        res = extract(page("""<div class="card"><h3>Katelyn Fisher</h3><p>Accreditation Director</p>
             <p>parnells@example.edu</p></div>
             <div class="card"><h3>Ann Lee</h3><p>Director of Curriculum</p><p>alee@example.edu</p></div>"""))
         rows = {r["name"]: r for r in S.build_rows(res.people, {"name": "X"}, URL, BASE_CFG, "d")}
@@ -446,13 +470,13 @@ class RowsAndConfig(unittest.TestCase):
         self.assertEqual(len(rows), 2)
 
     def test_config_override_changes_result(self):
-        html = page('<div class="c"><h3>Ann Lee</h3><p>Associate Dean for Research</p></div>')
+        html = page('<div class="c"><h3>Ann Lee</h3><p>Vice Dean for Research</p></div>')
         self.assertEqual(people_by_name(extract(html)), {})
         cfg = copy.deepcopy(BASE_CFG)
         cfg["exclude_regex"] = [p for p in cfg["exclude_regex"] if "research" not in p]
         S.validate_config(cfg)
         p = people_by_name(extract(html, cfg))["Ann Lee"]
-        self.assertEqual(p.titles[0].category, "General leadership")
+        self.assertEqual(p.titles[0].category, "Dean / Provost")
         # priorities filter (as in the ume_only profile)
         cfg2 = S.load_config(profile="ume_only")
         res = extract(page('<div class="c"><h3>Ann Lee</h3><p>Dean of Students</p></div>'
