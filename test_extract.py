@@ -131,11 +131,11 @@ class CardLayouts(unittest.TestCase):
 
     def test_list_items_with_comma_title(self):
         res = extract(page("""<ul><li><a href="/p/jane">Jane Doe, MD, PhD</a>, Associate Dean for Academic Affairs</li>
-            <li>Chair, Department of Pediatrics, Tom Hanks, MD</li></ul>"""))
+            <li>Associate Dean for Student Affairs, Tom Hanks, MD</li></ul>"""))
         ppl = people_by_name(res)
         self.assertEqual(ppl["Jane Doe"].titles[0].priority, 1)
         self.assertEqual(ppl["Jane Doe"].profile_url, "https://med.example.edu/p/jane")
-        self.assertEqual(ppl["Tom Hanks"].titles[0].category, "General leadership")
+        self.assertEqual(ppl["Tom Hanks"].titles[0].priority, 4)     # title-first comma layout
 
     def test_title_split_across_lines_is_merged(self):
         res = extract(page("""<div class="person"><div class="name">Ann Lee</div>
@@ -193,10 +193,10 @@ class Classification(unittest.TestCase):
         self.assertEqual(self.cat("Chief Information Officer")[1], 3)
         self.assertEqual(self.cat("Registrar")[1], 4)
         self.assertEqual(self.cat("Director of Financial Aid")[1], 4)
-        self.assertEqual(self.cat("Chair, Department of Pediatrics"), ("General leadership", 5))
+        self.assertEqual(self.cat("Vice Provost"), ("General leadership", 5))
         self.assertEqual(self.cat("Dean"), ("General leadership", 5))
-        self.assertEqual(self.cat("Director of Faculty Development")[1], 2)
-        self.assertEqual(self.cat("Vice Provost for Faculty Affairs"), ("General leadership", 5))
+        self.assertIsNone(self.cat("Director of Faculty Development"))
+        self.assertIsNone(self.cat("Vice Provost for Faculty Affairs"))      # faculty affairs: dropped
 
     def test_real_world_junk_titles_rejected(self):
         for t in ["Medical College of Wisconsin Office of the Registrar",
@@ -209,8 +209,32 @@ class Classification(unittest.TestCase):
             self.assertTrue(self.r.is_title(t), t)
 
     def test_department_vice_chair_is_not_ume(self):
-        self.assertEqual(self.cat("Vice Chair, Academic Affairs"), ("General leadership", 5))
+        self.assertIsNone(self.cat("Vice Chair, Academic Affairs"))           # department role: dropped
         self.assertEqual(self.cat("Senior Associate Dean for Academic Affairs")[1], 1)
+
+    def test_user_review_drops_faculty_affairs_chairs_and_junior_it(self):
+        """From reviewing a real run: faculty affairs/development, department chairs,
+        clinical chiefs and junior IT staff are not survey targets."""
+        for t in ["Associate Dean of Faculty Affairs", "Associate Dean for Faculty Development",
+                  "Senior Vice President and Chief People Officer", "Chair, Department of Psychiatry",
+                  "Professor and Chair", "James Robert McCord Professor & Chair, Department of Gynecology & Obstetrics",
+                  "Vice Chair of Urology Education", "Chief of Medicine Long Beach VA", "Pediatrician-in-Chief",
+                  "Chief Quality Officer, The Emory Clinic", "Clinic Director, APLA Health / Community Instructor",
+                  "Network and Systems Administrator I", "IT Consultant II", "IT Manager",
+                  "Information Systems/ Business Analyst I"]:
+            self.assertIsNone(self.cat(t), t)
+        for t, priority in [("Assistant Dean for Information Technology and Chief Information Officer", 3),
+                            ("Instructional Technologist/Designer", 3), ("Curriculum Technology Specialist", 3),
+                            ("Dean of Admissions, and Chair of the Admissions Committee", 4),
+                            ("Director of Undergraduate Medical Education", 1)]:
+            self.assertEqual(self.cat(t)[1], priority, t)
+
+    def test_best_part_of_a_multi_title_line_counts(self):
+        line = ("Associate Dean, Curriculum, School of Medicine; Professor of Medicine, "
+                "Vice-Chair for Faculty Development, Department of Medicine")
+        self.assertEqual(self.cat(line), ("Curriculum / Assessment", 2))
+        self.assertEqual(self.cat("Interim Dean, College of Medicine / Professor of Pediatrics, Chair of Pediatrics")[1], 5)
+        self.assertIsNone(self.cat("Chair, Department of Surgery | Vice Chair for Faculty Development"))
 
     def test_explain_reports_regex(self):
         out = self.r.explain("Associate Dean for Graduate Medical Education")

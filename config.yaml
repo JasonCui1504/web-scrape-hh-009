@@ -52,7 +52,6 @@ role_categories:
       - 'pre-?clerkship'
       - 'pre-?clinical'
       - 'educational (?:quality|improvement|excellence)'
-      - 'faculty development'
 
   - name: Ed Tech / IT
     priority: 3
@@ -225,6 +224,20 @@ exclude_regex:
   - '\bmedical director\b'
   - 'service line'
   - 'faculty practice|practice plan'
+  # faculty affairs / faculty development (not this survey's audience)
+  - 'faculty (?:affairs|development)'
+  - 'appointments? (?:and|&) promotions?'
+  - 'people officer|professional development'
+  # department chairs and vice chairs (committee chairs are kept), clinical chiefs
+  - '\b(?:vice|assistant vice|associate vice|co)?[- ]?chair(?:man|woman|person)?\b(?![^;|]*\bcommittee\b)'
+  - '\bchief of (?!staff)|-in-chief\b|^chief,'
+  - 'chief (?:quality|medical|clinical|nursing|health equity|patient)'
+  - '\bclinic director\b|\bdirector,? [^;|]*\bclinic\b'
+  # junior IT staff (the CIO / Assistant Dean for IT are kept)
+  - '(?:network|systems?|desktop|server|help ?desk|support|computer)(?: and systems?)? (?:administrator|technician|specialist|consultant|analyst|engineer)'
+  - '(?-i:\bIT\b) (?:consultant|manager|specialist|technician|analyst|support)'
+  - 'business analyst|systems? analyst'
+  - 'assistive technology'
   # clinical division leadership and retirees
   - '\bdivision (?:chief|director|head)\b'
   - '\bchief,? (?:of )?(?:the )?division\b'
