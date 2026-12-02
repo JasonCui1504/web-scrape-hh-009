@@ -11,8 +11,11 @@ import os
 import random
 import re
 
+from urllib.parse import urlparse
+
 from .output_files import read_csv
 from .settings import PROJECT_DIR
+from .urls import add_scheme, registrable_domain
 
 REQUIRED_COLUMNS = ["name", "state", "url", "alt_url", "degree"]
 DEFAULT_RERUN_STATUSES = "no_contacts,partial,no_url,error"
@@ -80,6 +83,32 @@ def select_schools(schools, args):
         generator = random.Random(args.seed)       # a seeded generator gives repeatable samples
         selected = generator.sample(selected, args.n)
     return selected
+
+
+def school_site_families(school):
+    """The website "families" a school will be crawled on, e.g. {"sc.edu"}.
+    A school with no URL yet gets a unique placeholder (its site is unknown until searched)."""
+    families = set()
+    for column in ("url", "alt_url"):
+        url = add_scheme(school.get(column))
+        if url:
+            families.add(registrable_domain(urlparse(url).netloc))
+    if not families:
+        families.add("unknown:" + school.get("name", ""))
+    return families
+
+
+def pick_next_school(waiting, busy_families):
+    """Return (and remove) the first waiting school whose website isn't being crawled
+    right now, or None if every waiting school shares a site with a running one.
+
+    This keeps two workers off the same server at the same time: e.g. the Columbia and
+    Greenville schools both live on sc.edu, so the second waits for the first to finish.
+    """
+    for i, school in enumerate(waiting):
+        if school_site_families(school).isdisjoint(busy_families):
+            return waiting.pop(i)
+    return None
 
 
 def _schools_from_report(all_schools, selected, args):

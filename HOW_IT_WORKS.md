@@ -170,7 +170,9 @@ The same person often appears on several pages, sometimes with different titles.
   If your laptop sleeps or crashes mid-run, everything done so far is safe.
 * At the end, the file is sorted (school, then priority), and an Excel workbook with one
   tab per school is made if Excel support is installed.
-* Several schools are worked on at once (4 by default), one school per worker. If one
+* Several schools are worked on at once (8 by default), one school per worker. Two
+  schools that share a website (e.g. two campuses on `sc.edu`) are never crawled at the
+  same time; the second waits for the first. If one
   school's site errors out, the others carry on.
 
 ## Step 9: Write the follow-up report

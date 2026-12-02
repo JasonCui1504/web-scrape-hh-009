@@ -38,7 +38,7 @@ That's it. Day to day you only need these double-click files:
 | File | What it does |
 |---|---|
 | `run_sample.bat` | Crawl 10 random schools (asks for your email). About 10 minutes. |
-| `run_all.bat` | Crawl every school in `schools.csv`. About 2–3 hours. Keep the laptop plugged in and set it not to sleep. |
+| `run_all.bat` | Crawl every school in `schools.csv`. About 1–2 hours. Keep the laptop plugged in and set it not to sleep. |
 | `rerun_followups.bat` | Re-run only the schools that need attention (after you fix URLs in the report). |
 | `run_tests.bat` | Offline self-check. |
 
@@ -98,7 +98,7 @@ Test on 10 random schools:
 python scraper.py --contact you@yourfirm.com --n 10 --seed 3
 ```
 
-Full run (all ~187 schools in `schools.csv`; expect roughly 2–3 hours with the default polite delays):
+Full run (all ~187 schools in `schools.csv`; expect roughly 1–2 hours with the default polite delays):
 
 ```bash
 python scraper.py --contact you@yourfirm.com
