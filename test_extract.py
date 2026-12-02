@@ -177,6 +177,20 @@ class Classification(unittest.TestCase):
         self.assertEqual(self.cat("Director of Faculty Development")[1], 2)
         self.assertEqual(self.cat("Vice Provost for Faculty Affairs"), ("General leadership", 5))
 
+    def test_real_world_junk_titles_rejected(self):
+        for t in ["Medical College of Wisconsin Office of the Registrar",
+                  "Step 4: Complete & Forward Registrar Confirmation Form",
+                  "University Hour: Town Hall & Luncheon with President Carlisle",
+                  "Medical School Performance Evaluation (MSPE) (or \u201cDean\u2019s Letter\u201d)",
+                  "school.edu/registrar"]:
+            self.assertFalse(self.r.is_title(t), t)
+        for t in ["Program Director I, Curriculum", "Director, Office of Medical Education"]:
+            self.assertTrue(self.r.is_title(t), t)
+
+    def test_department_vice_chair_is_not_ume(self):
+        self.assertEqual(self.cat("Vice Chair, Academic Affairs"), ("General leadership", 5))
+        self.assertEqual(self.cat("Senior Associate Dean for Academic Affairs")[1], 1)
+
     def test_explain_reports_regex(self):
         out = self.r.explain("Associate Dean for Graduate Medical Education")
         self.assertIn("EXCLUDED", out)
@@ -205,8 +219,18 @@ class Names(unittest.TestCase):
     def test_reject_non_names(self):
         for t in ["Medical Education", "Learn More", "Office of the Dean", "Contact Us", "Student Affairs",
                   "Associate Dean", "Read Bio", "Family Medicine", "UME Curriculum", "Quick Links", "Jane",
-                  "Room 204 Smith Hall", "jdoe@example.edu"]:
+                  "Room 204 Smith Hall", "jdoe@example.edu", "Risk Management", "Personal Statement",
+                  "Industry Relations", "Achieved Milestones"]:
             self.assertIsNone(self.r.parse_name(t), t)
+
+    def test_real_surnames_survive_word_filters(self):
+        for n in ["Patrick Manning", "Lawrence Fleming", "Sarah Van Lone", "Kathy Griendling"]:
+            self.assertEqual(self.r.parse_name(n)[0], n)
+
+    def test_residency_pages_are_skipped(self):
+        html = page('<div class="c"><h3>Ann Lee</h3><p>Program Director</p></div>')
+        self.assertEqual(extract(html, url="https://med.example.edu/education/residency/internal-medicine").people, [])
+        self.assertEqual(len(extract(html).people), 1)
 
     def test_names_in_prose_are_ignored(self):
         res = extract(page("""<p>In 2019 <a href="/p/x">Jane Doe</a> was named Associate Dean for Curriculum
@@ -348,6 +372,19 @@ class Links(unittest.TestCase):
         self.assertGreater(links["https://med.example.edu/about/leadership"], 10)
         self.assertIn("https://med.example.edu/education/ume", links)
         self.assertFalse(any("news" in u or "apply" in u or "linkedin" in u or "pdf" in u for u in links))
+
+    def test_gme_links_and_headlines_score_low(self):
+        sc = S.LinkScorer(BASE_CFG)
+        html = """<a href="/education/medical-education">Office of Medical Education</a>
+                  <a href="/education/gme-programs">Graduate Medical Education</a>
+                  <a href="/about/story-x">Students connect with leadership on the running trail this fall</a>
+                  <a href="/colleges/ccom">Chicago College of Osteopathic Medicine</a>"""
+        links = {u.rsplit("/", 1)[1]: s for u, s, _ in
+                 sc.links(S.BeautifulSoup(html, "lxml"), "https://x.edu/", ["chicago", "osteopathic"])}
+        self.assertGreater(links["medical-education"], 10)
+        self.assertLess(links["gme-programs"], 0)            # never followed (below min_link_score)
+        self.assertLess(links["story-x"], 5)
+        self.assertGreater(links["ccom"], 10)
 
     def test_domain_family(self):
         self.assertEqual(S.registrable("www.med.umich.edu"), "umich.edu")

@@ -29,8 +29,8 @@ role_categories:
       - '(?-i:\bUME\b)'
       - 'medical education'
       - 'medical student education'
-      - 'educational affairs'
-      - 'academic affairs'
+      # academic/educational affairs count only at dean/provost level, not a department vice chair
+      - '\b(?:dean|provost|vice president)\b[^|]*\b(?:academic|educational) affairs'
       - '\b(?:md|do) program'
       - 'doctor of (?:osteopathic )?medicine program'
       - '\bdean\b[^,;|]*\beducation\b'          # "Vice Dean for Education"
@@ -152,6 +152,18 @@ keep_regex:
   - '^dean,?\s+(?:of\s+)?(?:the\s+)?(?:school|college)\s+of\s+(?:osteopathic\s+)?medicine\b'
   - '\bdean of (?:the )?(?:school|college) of (?:osteopathic )?medicine\b'
 
+# Pages whose URL path or <title> match any of these are skipped entirely
+# (residency / GME / CME program pages list program directors, not school leaders).
+context_exclude_regex:
+  - 'graduate[-_ ]medical[-_ ]education'
+  - '(?-i:\bGME\b)|/gme(?:/|$)'
+  - 'residenc(?:y|ies)'
+  - 'fellowships?'
+  - '/cme(?:/|$)|continuing[-_ ](?:medical[-_ ])?education'
+  - 'housestaff|house-staff'
+  - 'postdoc'
+  - 'board[-_ ]of[-_ ](?:trustees|directors|regents|visitors|governors)'
+
 # Titles matching any of these are dropped (unless keep_regex matched).
 exclude_regex:
   # GME. Negative lookbehind keeps "Undergraduate Medical Education".
@@ -165,6 +177,7 @@ exclude_regex:
   # PhD / graduate school
   - '(?<!under)graduate (?:studies|school|programs?|education|biomedical)'
   - '\bpost-?doc'
+  - '(?<!md/)(?<!md-)\bph\.?d\.? (?:students?|programs?|affairs)'
   # research
   - '\bresearch\b'
   - 'clinical trials'
@@ -229,6 +242,14 @@ non_title_regex:
   - '(?:deans|directors|chairs|officers|leaders|administrators|coordinators|managers|staff|team)$'
   - '\b(?:awards?|award recipients?|prize|lecture|symposium|seminar|webinar|conference|newsletter|podcast)\b'
   - '\bsearch committee\b'
+  - '\bwith (?:the )?(?:dean|president|provost|chair)\b'
+  - '\b(?:luncheon|town hall|reception|ceremony|celebration|forum|workshop|panel|retreat|webinar|lecture series|grand rounds)\b'
+  - '\b(?:forms?|faqs?|step \d+|deadlines?|checklist|handbook|instructions|application|transcripts?|requests?)\b'
+  - '\(pdf\)|\bpdf\b'
+  - "\\bdean's (?:letter|list|award|office)"
+  - '\bletters?\b'
+  - '\b(?:email|message|remarks|statement|update) from\b'
+  - '\b(?:deans|directors|chairs|officers|presidents|provosts|coordinators|managers)\b'
   - '\bposition (?:description|announcement)\b|\bjob (?:posting|opening)s?\b|\bvacanc'
 
 # Words that can never be part of a person name (lowercase). A candidate name
@@ -252,7 +273,10 @@ non_name_words: [
   update, upcoming, us, view, vision, visit, wellness, welcome, what, who, why, with, year, your, contents,
   avenue, floor, fax, tel, menu, close, open, video, watch, share, print, download, submit,
   section, sections, main, content, navigation, footer, header, login, portal, resources, forms, initiative,
-  initiatives, partners, partnership, partnerships, alliance, association, society, journal, magazine, press,
+  initiatives, management, relations, statement, personal, milestones, achieved, aid, financial, risk, industry,
+  town, luncheon, hour, step, frequently, asked, questions, request, transcript, form, deadline, holiday, holidays,
+  inc, llc, corp, corporation, company, healthcare, mutual, aerospace, collaborative, group, bank, we, week,
+  partners, partnership, partnerships, alliance, association, society, journal, magazine, press,
   welcome, outreach, opportunities, opportunity, policy, report, reports, strategic, plan, values, history,
   anatomy, physiology, pharmacology, microbiology, immunology, genetics, oncology, cardiology, dermatology,
   obstetrics, gynecology, ophthalmology, orthopaedics, orthopedics, urology, anesthesiology, emergency,
@@ -332,6 +356,30 @@ link_keywords:
   team: 3
   administrators: 6
   executive: 3
+  medical school: 7
+  school of medicine: 6
+  college of medicine: 6
+  osteopathic medicine: 5
+  college of osteopathic medicine: 3
+  office of medical education: 4
+  # negative weights push pages you do NOT want down the queue
+  graduate medical education: -20
+  gme: -15
+  residency: -12
+  residencies: -12
+  fellowship: -12
+  fellowships: -12
+  continuing medical education: -20
+  cme: -15
+  postdoctoral: -10
+  master's: -6
+  masters: -6
+  news: -8
+  stories: -8
+  story: -8
+  selected: -5
+  patient care: -10
+  find a doctor: -15
 
 # Links (absolute URL) matching any of these are never followed.
 bad_link_regex:
@@ -344,6 +392,9 @@ bad_link_regex:
   - '(?:\?|&)(?:share|replytocom|ical|format)='
   - '/(?:node|taxonomy)/\d+/(?:edit|delete)'
   - '/(?:20\d\d|19\d\d)/\d\d/'                   # dated news archives
+  - '/(?:gme|graduate-medical-education|residenc(?:y|ies)|fellowships?|cme|continuing-medical-education|housestaff|postdoc\w*)(?:[/?#]|$)'
+  - '(?:news|stories|spotlight|announcement)s?[-/]'
+  - '/board-of-(?:trustees|directors|regents|visitors|governors)'
 
 # Common paths tried on each school domain (relative to the start URL's path
 # when the start URL has one, e.g. https://x.edu/medicine + /leadership).
@@ -374,6 +425,17 @@ probe_paths:
   - /contact
   - /contact-us
 
+# Tried under a section page that scored >= crawl.section_probe_min_score
+# (e.g. https://x.edu/education/medical-school + /leadership).
+section_probe_paths:
+  - /leadership
+  - /about/leadership
+  - /about-us
+  - /our-team
+  - /staff
+  - /contact-us
+  - /administration
+
 # -----------------------------------------------------------------------------
 crawl:
   max_pages: 50            # page fetches per school (incl. failed probes)
@@ -387,6 +449,10 @@ crawl:
   probe_score: 5           # queue priority of probe_paths (links score above/below)
   js_text_threshold: 400   # pages with less visible text than this are flagged as JS-rendered
   max_page_bytes: 4000000
+  long_anchor_words: 8     # link text longer than this (story headlines) gets its score x0.4
+  school_name_bonus: 8     # bonus when link text contains most distinctive words of the school name
+  section_probe_min_score: 12   # link score that marks a page as a "section" worth probing under
+  js_browser_path: ''      # optional Chromium path for --js (else Playwright's own; env PLAYWRIGHT_CHROMIUM_PATH)
   user_agent: 'MedSchoolContactsBot/1.0 (+public-page survey research; contact: {contact})'
 
 extraction:
@@ -403,6 +469,7 @@ search:
   resolve_query: '{name} official website'
   fallback_query: 'site:{domain} "medical education" associate dean'
   fallback_results: 5
+  max_failures: 2          # stop using search for the rest of the run after this many consecutive failures
   aggregator_domains: [wikipedia.org, usnews.com, aamc.org, niche.com, linkedin.com, facebook.com, twitter.com,
                        x.com, instagram.com, youtube.com, collegevine.com, shemmassianconsulting.com, prospectivedoctor.com,
                        mappd.com, bemo.com, admissionsgenie.com, medschoolcoach.com, studentdoctor.net, reddit.com,

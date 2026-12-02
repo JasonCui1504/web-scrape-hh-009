@@ -134,16 +134,17 @@ def validate_config(cfg):
                 errs.append(f"{label}[{i}] bad regex {p!r}: {e}")
 
     for key in ("leadership_words", "title_words", "exclude_regex", "keep_regex", "non_title_regex",
-                "non_name_words", "credentials", "generic_email_regex", "bad_link_regex", "probe_paths"):
+                "non_name_words", "credentials", "generic_email_regex", "bad_link_regex", "probe_paths",
+                "context_exclude_regex", "section_probe_paths"):
         typed(key, list)
     for key in ("leadership_words", "title_words", "exclude_regex", "keep_regex", "non_title_regex",
-                "generic_email_regex", "bad_link_regex"):
+                "generic_email_regex", "bad_link_regex", "context_exclude_regex"):
         regexes(cfg.get(key), key)
     for key in ("non_name_words", "credentials"):
         for i, w in enumerate(cfg.get(key) or []):
             if not isinstance(w, str):
                 errs.append(f"{key}[{i}]: {w!r} must be a string (quote YAML words like on/off/yes/no)")
-    for i, p in enumerate(cfg.get("probe_paths") or []):
+    for i, p in enumerate((cfg.get("probe_paths") or []) + (cfg.get("section_probe_paths") or [])):
         if not isinstance(p, str) or not p.startswith("/"):
             errs.append(f"probe_paths[{i}]: must be a string starting with '/'")
 
@@ -496,10 +497,13 @@ GENERIC_CRED_RE = re.compile(r"^[A-Z][A-Za-z]{0,3}[A-Z][A-Za-z]{0,4}(?:-[A-Z]{1,
 SENTENCE_RE = re.compile(
     r"\b(?:is|was|were|are|will|has|have|had|serves|served|joined|joins|leads|led|oversees|said|says|"
     r"please|you|your|we|our|named|appointed|announces?|welcomes?|congratulat\w*|click|visit|learn|"
-    r"read|view|meet|i|my|he|she|his|her|they|their)\b", re.I)
+    r"read|view|meet|my|he|she|his|her|they|their)\b", re.I)
 CONNECT_END = re.compile(r"(?:\b(?:of|for|and|in|&)|[,:\-–—])$", re.I)
 CONNECT_START = re.compile(r"^(?:of|for|and|in|&)\b", re.I)
 SEP_RE = re.compile(r"\s+[-–—|•·]\s+|\s*[–—|•·]\s*|:\s+|\t+")
+OFFICE_PHRASE_RE = re.compile(r"\b(?:office|offices)\s+(?:of|for)\s+(?:the\s+)?[A-Za-z&' ]+", re.I)
+LEADING_CRED_RE = None  # built per Rules (depends on credentials list)
+NON_NAME_SUFFIX_RE = re.compile(r"(?:tion|tions|sion|sions|ment|ments|ness|ship|ships|ology|ologies|ities|ics|ance|ances|ives|ists|ings)$", re.I)
 PROFILE_LINK_RE = re.compile(r"\b(?:profile|bio|biography|read more|learn more|more info|full bio|view|details)\b", re.I)
 
 
@@ -532,6 +536,7 @@ class Rules:
         self.exclude = [(p, re.compile(p, I)) for p in cfg["exclude_regex"]]
         self.keep = [(p, re.compile(p, I)) for p in cfg["keep_regex"]]
         self.non_title = [(p, re.compile(p, I)) for p in cfg["non_title_regex"]]
+        self.context_exclude = [(p, re.compile(p, I)) for p in cfg["context_exclude_regex"]]
         self.generic_email = [re.compile(p, I) for p in cfg["generic_email_regex"]]
         self.non_name = {w.lower() for w in cfg["non_name_words"]}
         self.creds = {c.replace(".", "") for c in cfg["credentials"]}
@@ -627,11 +632,14 @@ class Rules:
         return r
 
     def _is_title(self, t):
+        t = t.replace("\u2019", "'").replace("\u2018", "'")
         if not t or len(t) > 170 or len(t.split()) > 20:
             return False
-        if "@" in t or re.search(r"https?://|www\.", t, re.I) or PHONE_RE.search(t):
+        if "@" in t or re.search(r"https?://|www\.|\b[\w-]+\.(?:edu|org|com|gov)\b", t, re.I) or PHONE_RE.search(t):
             return False
-        if not any(rx.search(t) for _, rx in self.title_words):
+        # the role word must sit outside an "Office of the X" phrase
+        core = OFFICE_PHRASE_RE.sub(" ", t)
+        if not any(rx.search(core) for _, rx in self.title_words):
             return False
         if any(rx.search(t) for _, rx in self.non_title):
             return False
@@ -705,6 +713,8 @@ class Rules:
             if len(core) <= 1:
                 continue
             if core in self.non_name or core.rstrip("s") in self.non_name and len(core) > 4:
+                return None
+            if len(core) >= 7 and NON_NAME_SUFFIX_RE.search(core):
                 return None
             if len(core) > 1 and re.search(r"[A-Z]{2,}", tk) and not re.match(r"^(?:Mc|Mac|O'|D')", tk):
                 return None  # acronyms like "UME", "MD"
@@ -792,6 +802,7 @@ class PageResult:
     text_len: int = 0
     js_shell: bool = False
     title: str = ""
+    skipped_context: str = ""
 
 
 CHROME_CLASS_RE = re.compile(
@@ -854,6 +865,10 @@ class Extractor:
     def extract(self, html, url):
         soup = html if isinstance(html, BeautifulSoup) else BeautifulSoup(html, "lxml")
         page_title = norm_ws(soup.title.get_text()) if soup.title else ""
+        ctx_hit = next((p for p, rx in self.r.context_exclude if rx.search(urlparse(url).path) or rx.search(page_title)), "")
+        if ctx_hit:
+            return PageResult(url=url, people=[], emails=[], office_emails=[], text_len=0, title=page_title,
+                              skipped_context=ctx_hit)
         page_emails = extract_emails(soup)
         raw_scripts = len(soup.find_all("script"))
         strip_chrome(soup)
@@ -884,6 +899,13 @@ class _PageState:
         self.url = url
         self._lc = {}
         self._tc = {}
+        self.link_texts = set()
+        for a in soup.find_all("a", href=True):
+            href = a["href"].strip()
+            if href and not href.startswith("#") and not re.match(r"^(mailto|tel|javascript):", href, re.I):
+                t = norm_ws(a.get_text(" "))
+                if t:
+                    self.link_texts.add(t)
 
     def lines(self, el):
         k = id(el)
@@ -1009,11 +1031,19 @@ class _PageState:
         out, i = [], 0
         while i < len(lines):
             line = re.sub(r"^(?:title|position|role|job title)\s*:\s*", "", lines[i], flags=re.I)
-            if line in skip or not r.is_title(line) or r.parse_oneliner(line) or r.parse_name(line):
+            if line in skip or line in self.link_texts or not r.is_title(line) or r.parse_oneliner(line) \
+                    or r.parse_name(line):
                 i += 1
                 continue
-            t = line
-            if i + 1 < len(lines):
+            t = self._strip_leading_creds(line)
+            if not t:
+                i += 1
+                continue
+            if i + 1 < len(lines) and re.search(r"(?:&|\band|,)$", t) and lines[i + 1] not in skip \
+                    and not r.parse_name(lines[i + 1]) and len(lines[i + 1].split()) <= 12:
+                t = t + " " + lines[i + 1]
+                i += 1
+            elif i + 1 < len(lines):
                 nxt = lines[i + 1]
                 if (nxt not in skip and not r.is_title(nxt) and not r.parse_name(nxt)
                         and len(nxt.split()) <= 10 and not re.search(r"[@\d]", nxt)):
@@ -1027,6 +1057,15 @@ class _PageState:
             if t not in out:
                 out.append(t)
             i += 1
+        return out
+
+    def _strip_leading_creds(self, line):
+        toks = line.split()
+        while toks and (self.r.is_credential(toks[0].strip(",;"), generic=False) or re.match(r"^'\d\d$", toks[0])):
+            toks.pop(0)
+        out = " ".join(toks).lstrip(",;|- ")
+        if out != line and not self.r.is_title(out):
+            return ""
         return out
 
     def _segment(self, block):
@@ -1192,19 +1231,27 @@ class LinkScorer:
         self.kw = [(re.compile(r"(?<![a-z0-9])" + re.escape(k.lower()) + r"(?![a-z0-9])"), float(v))
                    for k, v in cfg["link_keywords"].items()]
         self.bad = [re.compile(p, re.I) for p in cfg["bad_link_regex"]]
+        self.long_anchor_words = cfg["crawl"].get("long_anchor_words", 8)
+        self.school_name_bonus = cfg["crawl"].get("school_name_bonus", 8)
 
     def is_bad(self, url):
         return any(rx.search(url) for rx in self.bad)
 
-    def score(self, text, url):
+    def score(self, text, url, school_words=()):
         text = norm_ws(text).lower()
         p = urlparse(url)
         path = re.sub(r"[-_/.+%]+", " ", unquote(p.path + " " + p.query).lower())
         s = sum(w for rx, w in self.kw if rx.search(text))
         s += 0.6 * sum(w for rx, w in self.kw if rx.search(path))
+        if len(text.split()) > self.long_anchor_words and s > 0:
+            s *= 0.4            # headlines / story teasers, not navigation
+        if school_words:
+            hits = sum(1 for w in school_words if re.search(r"\b" + re.escape(w) + r"\b", text))
+            if hits >= max(2, (len(school_words) + 1) // 2):
+                s += self.school_name_bonus
         return s
 
-    def links(self, soup, base_url):
+    def links(self, soup, base_url, school_words=()):
         out = []
         for a in soup.find_all("a", href=True):
             href = a["href"].strip()
@@ -1214,7 +1261,7 @@ class LinkScorer:
             if not u or self.is_bad(u):
                 continue
             text = " ".join([a.get_text(" "), a.get("title", "") or "", a.get("aria-label", "") or ""])
-            out.append((u, self.score(text, u), norm_ws(text)[:80]))
+            out.append((u, self.score(text, u, school_words), norm_ws(text)[:80]))
         return out
 
 
@@ -1345,6 +1392,10 @@ class Fetcher:
                     continue
                 if resp.status_code != 200:
                     res.error = f"HTTP {resp.status_code}"
+                    if resp.status_code in (403, 503, 429):
+                        head = resp.raw.read(20000, decode_content=True) or b""
+                        if re.search(rb"Just a moment|cf-chl|challenge-platform|captcha|Attention Required", head, re.I):
+                            res.error = f"HTTP {resp.status_code} bot challenge (e.g. Cloudflare) - needs manual follow-up"
                     resp.close()
                     return res
                 ct = res.content_type.lower()
@@ -1380,7 +1431,8 @@ class Fetcher:
 class JSRenderer:
     """Optional Playwright renderer, one browser per worker thread."""
 
-    def __init__(self, ua, timeout):
+    def __init__(self, ua, timeout, browser_path=""):
+        self.browser_path = browser_path or os.environ.get("PLAYWRIGHT_CHROMIUM_PATH", "")
         try:
             import playwright.sync_api  # noqa: F401
         except ImportError:
@@ -1393,7 +1445,7 @@ class JSRenderer:
         if not hasattr(st, "ctx"):
             from playwright.sync_api import sync_playwright
             st.pw = sync_playwright().start()
-            st.browser = st.pw.chromium.launch()
+            st.browser = st.pw.chromium.launch(executable_path=self.browser_path or None)
             st.ctx = st.browser.new_context(user_agent=self.ua)
         page = st.ctx.new_page()
         try:
@@ -1413,11 +1465,21 @@ class JSRenderer:
 # --------------------------------------------------------------------------- #
 
 
+_SEARCH_STATE = {"failures": 0, "lock": threading.Lock()}
+
+
 def ddg_search(query, fetcher, cfg, max_results=10):
     s = cfg["search"]
+    with _SEARCH_STATE["lock"]:
+        if _SEARCH_STATE["failures"] >= s.get("max_failures", 2):
+            return [], "search disabled for this run after repeated failures (engine blocking automated queries?)"
     url = s["engine_url"] + "?q=" + quote_plus(query)
     res = fetcher.get(url)
+    if res.status == 202 and not res.error:
+        res.error = "HTTP 202 (search engine bot-check)"
     if res.error or not res.content:
+        with _SEARCH_STATE["lock"]:
+            _SEARCH_STATE["failures"] += 1
         return [], (res.error or "empty response")
     soup = BeautifulSoup(res.content, "lxml")
     out = []
@@ -1433,7 +1495,11 @@ def ddg_search(query, fetcher, cfg, max_results=10):
         if len(out) >= max_results:
             break
     if not out and "anomaly" in res.content.decode("utf-8", "ignore").lower():
+        with _SEARCH_STATE["lock"]:
+            _SEARCH_STATE["failures"] += 1
         return [], "search engine returned a bot-check page"
+    with _SEARCH_STATE["lock"]:
+        _SEARCH_STATE["failures"] = 0
     return out, ""
 
 
@@ -1509,6 +1575,10 @@ def crawl_school(school, ctx):
         families = {registrable(urlparse(s).netloc) for s in seeds}
         seed_hosts = {urlparse(s).netloc for s in seeds}
 
+        stop = {"university", "college", "school", "of", "the", "at", "and", "medicine", "medical", "for", "in",
+                "health", "sciences", "science", "center", "campus", "&", "-"}
+        school_words = [w for w in re.findall(r"[a-z][a-z.'-]+", school.get("name", "").lower())
+                        if w not in stop and len(w) > 2][:6]
         heap, seq, queued = [], itertools.count(), set()
 
         def push(u, score, depth, why):
@@ -1533,24 +1603,28 @@ def crawl_school(school, ctx):
         robots_blocked, http_errors, js_pages, seed_ok = 0, Counter(), [], False
         seed_errors = []
         pages_with_people = 0
+        skipped_ctx = []
+        probed_sections = set()
 
         def process_page(content, final, depth, why, score):
             nonlocal pages_with_people
             soup = BeautifulSoup(content, "lxml")
-            links = ctx.scorer.links(soup, final)
+            links = ctx.scorer.links(soup, final, school_words)
             page = ctx.extractor.extract(soup, final)
+            if page.skipped_context:
+                skipped_ctx.append(final)
             if ctx.renderer is not None and (page.js_shell or (not page.people and score >= 8)):
                 try:
                     html2 = ctx.renderer.render(final)
                     soup2 = BeautifulSoup(html2, "lxml")
-                    links += ctx.scorer.links(soup2, final)
+                    links += ctx.scorer.links(soup2, final, school_words)
                     page2 = ctx.extractor.extract(soup2, final)
                     if len(page2.people) >= len(page.people):
                         page = page2
                     js_pages.append(final)
                 except Exception as e:
                     notes.append(f"js render failed {final}: {type(e).__name__}")
-            elif page.js_shell:
+            elif page.js_shell and not page.skipped_context:
                 js_pages.append(final)
             if page.people:
                 pages_with_people += 1
@@ -1558,15 +1632,27 @@ def crawl_school(school, ctx):
             for e in page.office_emails:
                 if e not in office:
                     office.append(e)
+            sp = cfg.get("section_probe_paths") or []
+            if sp and why == "link" and score >= crawl.get("section_probe_min_score", 10) \
+                    and final not in probed_sections and depth < crawl["max_depth"]:
+                probed_sections.add(final)
+                base = final.rstrip("/")
+                for pp in sp:
+                    push(base + pp, crawl["probe_score"], depth + 1, "probe")
             if depth < crawl["max_depth"]:
                 for u, sc, _txt in links:
                     if sc >= crawl["min_link_score"]:
                         bonus = 2 if urlparse(u).netloc in seed_hosts else 0
                         push(u, sc + bonus, depth + 1, "link")
 
+        challenged = set()
         while heap and fetched < crawl["max_pages"]:
             negs, _, u, depth, why = heapq.heappop(heap)
+            if urlparse(u).netloc in challenged:
+                continue
             res = ctx.fetcher.get(u)
+            if "bot challenge" in (res.error or ""):
+                challenged.add(urlparse(u).netloc)
             fetched += 1
             if res.robots_blocked:
                 robots_blocked += 1
@@ -1577,7 +1663,7 @@ def crawl_school(school, ctx):
                 if why != "probe":
                     http_errors[res.error.split(":")[0] if res.error else "empty"] += 1
                 if why == "seed":
-                    hint = " (likely bot protection)" if res.status == 403 and re.search(r"cloudflare|akamai|cf-ray|incapsula", res.server, re.I) else ""
+                    hint = " (likely bot protection)" if res.status == 403 and "bot challenge" not in res.error and re.search(r"cloudflare|akamai|cf-ray|incapsula", res.server, re.I) else ""
                     seed_errors.append(f"{u}: {res.error}{hint}")
                 continue
             final = normalize_url(res.final_url or u)
@@ -2079,7 +2165,7 @@ def main(argv=None):
     logging.getLogger().addHandler(fh)
 
     fetcher = Fetcher(cfg, args.contact)
-    renderer = JSRenderer(fetcher.ua, cfg["crawl"]["timeout"]) if args.js else None
+    renderer = JSRenderer(fetcher.ua, cfg["crawl"]["timeout"], cfg["crawl"].get("js_browser_path", "")) if args.js else None
     ctx = Ctx(cfg=cfg, rules=rules, extractor=Extractor(rules), scorer=LinkScorer(cfg), fetcher=fetcher,
               renderer=renderer, infer=cfg["infer_emails"]["enabled"], date=_dt.date.today().isoformat())
     writer = OutputWriter(out_dir, cfg["output"]["columns"],
