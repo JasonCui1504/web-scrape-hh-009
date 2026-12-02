@@ -53,7 +53,7 @@ from medscraper.rules import Rules  # noqa: E402
 from medscraper.schools import load_schools, select_schools  # noqa: E402
 from medscraper.settings import (CONFIDENCE_RANK, ConfigError, deep_merge, load_config,  # noqa: F401,E402
                                  validate_config)
-from medscraper.text_tools import email_matches_name  # noqa: F401,E402
+from medscraper.text_tools import email_matches_name, email_matches_name_loosely  # noqa: F401,E402
 from medscraper.urls import add_scheme, host_in_families, registrable_domain  # noqa: E402
 
 # Short aliases kept for older scripts/tests.

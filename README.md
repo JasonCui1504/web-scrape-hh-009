@@ -142,7 +142,7 @@ URLs found this way: they're flagged in the report notes.
 | File | What it is |
 |---|---|
 | `contacts.csv` | One row per person (or per person per title). Sorted by school, then priority. Written after every school, so a crash loses nothing. |
-| `schools_report.csv` | One row per school: `status` (ok / partial / no_contacts / no_url / error), counts, office emails, and **notes explaining what went wrong**. This is your follow-up list. |
+| `schools_report.csv` | One row per school: `status` (ok / partial / no_contacts / no_url / error), counts, `top_contacts` (a preview of the 3 best people), relevant office inboxes on the school's own domain, and **notes explaining what went wrong**. This is your follow-up list, not the contact list. |
 | `contacts_by_school.xlsx` | Same data, one sheet per school (only if `openpyxl` is installed). |
 | `run.log` | Detailed log. |
 
@@ -153,14 +153,16 @@ date_pulled`.
 * **email_source**:
   * `listed`: the address was printed on the page inside that person's card, or its
     username matches their name.
+  * `listed_unmatched`: printed inside the person's card, but the username doesn't match
+    their name (it may be an assistant's). Confidence `medium`; check before using.
   * `inferred`: a guess from the school's email pattern. Only with `--infer-emails`, and
     always confidence `low`. Never treat these as verified.
   * `office`: the row is a title with no name, and its email is an office inbox.
 * **office_email**: shared inboxes found in the person's card (e.g. `meded@…`). These are
   never put in the personal `email` column.
 * **confidence**:
-  * `high`: name, title and a listed email, all in one card.
-  * `medium`: name and title, no email.
+  * `high`: name, title and a listed email that matches the name, all in one card.
+  * `medium`: name and title, but no email (or an email that doesn't match the name).
   * `low`: something was guessed (inferred email, no name, name taken from a surrounding
     block, or more than 4 titles in one block).
 

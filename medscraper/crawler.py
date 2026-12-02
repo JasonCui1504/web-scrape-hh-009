@@ -26,6 +26,7 @@ from urllib.parse import urlparse
 
 from bs4 import BeautifulSoup
 
+from .fetcher import is_login_url
 from .results import build_rows
 from .search import resolve_school_url, site_search
 from .settings import REPORT_COLUMNS
@@ -137,6 +138,7 @@ class SchoolCrawler:
         self.pages_with_people = 0
         self.start_url = ""
         self.interrupted = False              # True if Ctrl+C stopped this school early
+        self.login_pages_skipped = 0          # links that redirected to a sign-in page
 
     # ------------------------------------------------------------------ #
     def run(self):
@@ -216,7 +218,7 @@ class SchoolCrawler:
             return
         if not host_in_families(urlparse(url).netloc, self.families):
             return
-        if self.context.scorer.is_bad(url):
+        if self.context.scorer.is_bad(url) or is_login_url(url):
             return
         self.queue.push(url, score, depth, reason)
 
@@ -234,6 +236,9 @@ class SchoolCrawler:
                 continue
 
             result = self.context.fetcher.get(url)
+            if result.login_redirect:
+                self.login_pages_skipped += 1     # never visited; doesn't use up the page budget
+                continue
             self.pages_fetched += 1
             if "bot challenge" in (result.error or ""):
                 self.blocked_hosts.add(host)      # every page there will be the same; stop trying
@@ -308,7 +313,7 @@ class SchoolCrawler:
             self.pages_with_people += 1
         self.people.extend(page.people)
         for email in page.office_emails:
-            if email not in self.office_emails:
+            if email not in self.office_emails and self._useful_office_email(email):
                 self.office_emails.append(email)
 
         max_depth = self.crawl_settings["max_depth"]
@@ -330,6 +335,17 @@ class SchoolCrawler:
             if link_score < self.crawl_settings["min_link_score"]:
                 continue
             self._queue(link_url, link_score + self._link_bonus(link_url), depth + 1, "link")
+
+    def _useful_office_email(self, email):
+        """Keep shared inboxes on the school's own domain that aren't about topics we
+        exclude anyway (GME, CME, alumni, communications... see office_email_skip_regex)."""
+        username, _at, domain = email.partition("@")
+        if not host_in_families(domain, self.families):
+            return False                      # e.g. lcme@aamc.org, x@hospital.org
+        for pattern in self.config.get("office_email_skip_regex") or []:
+            if re.search(pattern, username, re.IGNORECASE):
+                return False
+        return True
 
     def _link_bonus(self, url):
         """Prefer links on the school's own host, and inside its section of a big site."""
@@ -379,6 +395,9 @@ class SchoolCrawler:
                 break
             pages_used += 1
             result = self.context.fetcher.get(normalized)
+            if result.login_redirect:
+                self.login_pages_skipped += 1
+                continue
             self.pages_fetched += 1
             if result.robots_blocked:
                 self.robots_blocked += 1
@@ -409,6 +428,7 @@ class SchoolCrawler:
                 if str(row.get("priority")) == "1":
                     priority_one.add((row["name"], row["title"]))
         report["n_priority1"] = len(priority_one)
+        report["top_contacts"] = _top_contacts(rows)
         report["pages_fetched"] = self.pages_fetched
         report["office_emails"] = "; ".join(self.office_emails[:5])
 
@@ -429,6 +449,8 @@ class SchoolCrawler:
             self.notes.insert(0, "interrupted (Ctrl+C) before finishing - rerun this school")
         if self.robots_blocked:
             self.notes.append(f"{self.robots_blocked} URL(s) blocked by robots.txt")
+        if self.login_pages_skipped:
+            self.notes.append(f"{self.login_pages_skipped} link(s) led to a login page - not visited")
         if self.http_errors:
             parts = []
             for kind, count in self.http_errors.most_common(4):
@@ -445,6 +467,33 @@ class SchoolCrawler:
         if report["status"] in ("partial", "no_contacts") and not self.js_pages and self.pages_with_people == 0:
             self.notes.append("no person cards recognized on any fetched page - set url to the leadership page")
         report["notes"] = " | ".join(self.notes)
+
+
+CONFIDENCE_ORDER = {"high": 0, "medium": 1, "low": 2}
+TOP_CONTACTS_SHOWN = 3
+
+
+def _top_contact_sort_key(row):
+    """Best first: lowest priority number, then highest confidence, then has an email."""
+    return (int(row["priority"]), CONFIDENCE_ORDER.get(row.get("confidence"), 3), row.get("email") == "")
+
+
+def _top_contacts(rows):
+    """A short preview for the report, e.g.
+    "Stephany Smith - Director of Undergraduate Medical Education <stephany.smith@...>; ..."
+    The full list is always in contacts.csv."""
+    named = [row for row in rows if row.get("name")]
+    named.sort(key=_top_contact_sort_key)
+    previews = []
+    for row in named[:TOP_CONTACTS_SHOWN]:
+        title = row.get("title", "").split(" | ")[0]
+        if len(title) > 70:
+            title = title[:67] + "..."
+        text = f"{row['name']} - {title}"
+        if row.get("email"):
+            text += f" <{row['email']}>"
+        previews.append(text)
+    return "; ".join(previews)
 
 
 def _distinctive_words(school_name):

@@ -144,8 +144,11 @@ The same person often appears on several pages, sometimes with different titles.
 * **Duplicates are merged** by first and last name ("Dr. Ann B. Lee, MD" on one page and
   "Ann Lee" on another are one person). Their titles are combined, best-priority first.
 * **Each row gets a confidence rating:**
-  * **High**: name, title and a listed email, all found together in one card.
-  * **Medium**: name and title together, but no email shown.
+  * **High**: name, title and a listed email whose username matches the person's name,
+    all found together in one card.
+  * **Medium**: name and title together, but either no email shown, or an email in the
+    card that doesn't match their name (it might be an assistant's), labelled
+    "listed_unmatched".
   * **Low**: something was guessed. Either the email was inferred, the title has no
     name, or the card was unusually crowded.
 * **Email guessing is OFF by default.** If you turn it on (`--infer-emails`), the tool

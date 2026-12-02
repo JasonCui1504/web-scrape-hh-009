@@ -34,8 +34,8 @@ from urllib.parse import urljoin, urlparse
 from bs4 import BeautifulSoup, NavigableString, Tag
 from bs4.element import Comment
 
-from .text_tools import (INVISIBLE_STRING_TYPES, SKIP_TAGS, email_matches_name, extract_emails,
-                         extract_phones, is_block, norm_ws, text_lines)
+from .text_tools import (INVISIBLE_STRING_TYPES, SKIP_TAGS, email_matches_name, email_matches_name_loosely,
+                         extract_emails, extract_phones, is_block, norm_ws, text_lines)
 
 # Elements we never climb above when looking for a person's card.
 TOP_LEVEL_TAGS = ("body", "html", "[document]", "main")
@@ -80,7 +80,7 @@ class Person:
     credentials: List[str] = field(default_factory=list)  # field(...) = "new empty list each time"
     titles: List[TitleInfo] = field(default_factory=list)
     email: str = ""
-    email_source: str = ""       # "listed", "inferred" or "office"
+    email_source: str = ""       # "listed", "listed_unmatched", "inferred" or "office"
     office_email: str = ""
     phone: str = ""
     profile_url: str = ""
@@ -676,10 +676,11 @@ class PageReader:
 
     def _assign_email(self, person, region, all_names):
         """Give the person an email from their own region, following the rules:
-          * an address whose username matches their name wins;
+          * an address whose username matches their name wins ("listed");
           * office inboxes (meded@...) go to office_email, never to email;
           * otherwise use a non-office address only if it is the ONLY candidate and it
-            doesn't match someone else's name."""
+            doesn't match someone else's name ("listed_unmatched": it might belong to an
+            assistant, so it only earns medium confidence)."""
         emails = []
         for item in region:
             for email in extract_emails(item):
@@ -691,7 +692,7 @@ class PageReader:
         others = []
         for email in emails:
             local_part = email.split("@")[0]
-            if email_matches_name(local_part, person.name):
+            if email_matches_name_loosely(local_part, person.name):   # it's inside their card
                 mine.append(email)
             elif self.rules.is_generic_email(email):
                 generic.append(email)
@@ -702,8 +703,10 @@ class PageReader:
             person.email = mine[0]
             person.email_source = "listed"
         elif len(others) == 1:
+            # Inside their card but not their name (could be an assistant's address):
+            # keep it, but label it so it gets medium confidence instead of high.
             person.email = others[0]
-            person.email_source = "listed"
+            person.email_source = "listed_unmatched"
         if generic:
             person.office_email = generic[0]
 

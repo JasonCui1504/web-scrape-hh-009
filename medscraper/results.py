@@ -161,8 +161,9 @@ def infer_emails(merged_people, families, min_examples=2):
 
 
 def rate_confidence(name, anchored, email_source):
-    """high   = name + title in one card + a listed email
-       medium = name + title in one card, no email
+    """high   = name + title in one card + a listed email that matches the name
+       medium = name + title in one card, but no email, or an email in the card that
+                doesn't match the name (possibly an assistant's)
        low    = anything guessed (no name, title found outside the card, inferred email)"""
     if not name or not anchored or email_source == "inferred":
         return "low"

@@ -39,7 +39,7 @@ ALL_COLUMNS = [
 # Columns of schools_report.csv (always all of them).
 REPORT_COLUMNS = [
     "name", "state", "degree", "url", "alt_url", "status", "n_contacts",
-    "n_priority1", "pages_fetched", "office_emails", "notes",
+    "n_priority1", "top_contacts", "pages_fetched", "office_emails", "notes",
 ]
 
 # Possible values of the report's "status" column, in the order the report is sorted.
@@ -165,12 +165,12 @@ def validate_config(config):
     # --- simple lists -------------------------------------------------------
     list_keys = ["leadership_words", "title_words", "exclude_regex", "keep_regex", "non_title_regex",
                  "non_name_words", "credentials", "generic_email_regex", "bad_link_regex", "probe_paths",
-                 "context_exclude_regex", "section_probe_paths"]
+                 "context_exclude_regex", "section_probe_paths", "office_email_skip_regex"]
     for key in list_keys:
         _get_section(config, key, list, errors)
 
     regex_keys = ["leadership_words", "title_words", "exclude_regex", "keep_regex", "non_title_regex",
-                  "generic_email_regex", "bad_link_regex", "context_exclude_regex"]
+                  "generic_email_regex", "bad_link_regex", "context_exclude_regex", "office_email_skip_regex"]
     for key in regex_keys:
         _check_regex_list(config.get(key), key, errors)
 

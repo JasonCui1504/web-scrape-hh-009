@@ -338,3 +338,50 @@ def email_matches_name(local_part, name):
                 if last.startswith(leftover):
                     return True
     return False
+
+
+def email_matches_name_loosely(local_part, name):
+    """A more forgiving version of email_matches_name(), used ONLY for an email found
+    inside the person's own card (where it is very likely theirs anyway). Also accepts:
+
+        surname anywhere, with a nickname/other first name   Omolola Ogunyemi -> lolaogunyemi
+        a middle name used as the first name                   Michael Garrett Helms -> garrett.helms
+        a shortened surname (5+ letters of a 7+ letter one)    Ronald Edelstein -> roedelst
+        initials (plus digits)                                 Whitney Ayers -> wa10
+    """
+    if email_matches_name(local_part, name):
+        return True
+    tokens = name_tokens(name)
+    if len(tokens) < 2:
+        return False
+    local = re.sub(r"[^a-z]", "", (local_part or "").lower())
+    if not local:
+        return False
+    last = tokens[-1]
+    other_words = tokens[:-1]
+
+    # Surname (4+ letters) appears in full: "brandy.hemion", "william.harmon".
+    if len(last) >= 4 and last in local:
+        return True
+    # Short surname plus another part of the name: "lee.day", "matt.orr".
+    if len(last) >= 2 and last in local:
+        leftover = local.replace(last, "", 1)
+        for word in other_words:
+            if len(leftover) >= 3 and (word.startswith(leftover) or leftover.startswith(word)):
+                return True
+    # Two different words of the name both appear: "kirby.cranford" for Kirby Cranford Lee.
+    words_found = 0
+    for word in tokens:
+        if len(word) >= 3 and word in local:
+            words_found += 1
+    if words_found >= 2:
+        return True
+    # A shortened long surname: "edelst", "narasimh", "pogrebni", "robin835".
+    if len(last) >= 7 and last[:5] in local:
+        return True
+    # Initials: "wa" for Whitney Ayers, "jmd" for Jane M. Doe.
+    initials_all = "".join(word[0] for word in tokens)
+    initials_first_last = tokens[0][0] + last[0]
+    if local in (initials_all, initials_first_last):
+        return True
+    return False
