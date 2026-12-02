@@ -233,6 +233,22 @@ exclude_regex:
   - '\bchief of (?!staff)|-in-chief\b|^chief,'
   - 'chief (?:quality|medical|clinical|nursing|health equity|patient)'
   - '\bclinic director\b|\bdirector,? [^;|]*\bclinic\b'
+  # community, outreach, humanities, DEI, policy: dropped unless the title is also
+  # about education ("...Community Outreach and Medical Education" is kept)
+  - '^(?![^;|]*\beducation\b)[^;|]*\b(?:community|outreach|humanities|health policy|diversity|equity|inclusion|belonging|service[- ]learning|innovation)\b'
+  - '(?-i:\bDEI\b)'
+  # research and core facilities
+  - 'core facilit|animal resources|laboratory animal|instrumentation|biotechnology|biorepository'
+  - 'sponsored (?:programs|research)|\bgrants?\b|clinical investigation|technology transfer'
+  - '\blab manager|biomedical informatics|bioinformatics'
+  # university / health-system executives who don't run UME or buying decisions.
+  # Kept: provost, academic affairs, operations, administration, IT/information, finance-free VPs.
+  - '\bpresident\b(?![^;|]*\b(?:provost|academic|education|information|technolog|operat|administrat))'
+  - 'chief executive|(?-i:\bCEO\b)'
+  - 'general counsel|compliance officer|government relations|external affairs|athletics|enterprise planning'
+  - 'chief (?:strategy|growth|legal|compliance|diversity|marketing|communications|development|advancement|experience)'
+  # deans/leaders of OTHER colleges at the same university
+  - '\b(?:dean|director)\b[^;|]*\b(?:college|school) of (?:\w+ )?(?:optometry|podiatr\w*|health sciences|health professions|allied health|public health|social work|engineering|law|business|arts and sciences)\b'
   # junior IT staff (the CIO / Assistant Dean for IT are kept)
   - '(?:network|systems?|desktop|server|help ?desk|support|computer)(?: and systems?)? (?:administrator|technician|specialist|consultant|analyst|engineer)'
   - '(?-i:\bIT\b) (?:consultant|manager|specialist|technician|analyst|support)'

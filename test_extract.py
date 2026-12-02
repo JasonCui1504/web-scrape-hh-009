@@ -229,6 +229,27 @@ class Classification(unittest.TestCase):
                             ("Director of Undergraduate Medical Education", 1)]:
             self.assertEqual(self.cat(t)[1], priority, t)
 
+    def test_user_review_drops_outreach_research_and_executives(self):
+        """Second review: community/outreach/humanities, research/core facilities and
+        executives who don't run UME or purchasing are dropped; decision-makers stay."""
+        for t in ["Director of Community Outreach", "Assistant Dean for Health Humanities",
+                  "Associate Dean for Community and Engagement", "Program Director, Clinical Investigation",
+                  "Director, Office of Sponsored Programs", "Interim Assistant Dean, Core Facilities",
+                  "Interim Assistant Dean, Animal Resources", "Grants Administrator", "President & CEO",
+                  "Senior Vice President, General Counsel", "Chief Strategy and Growth Officer",
+                  "Vice President, Enterprise Planning and Services", "Dean, Arizona College of Optometry",
+                  "Dean, College of Health Sciences, Glendale Campus"]:
+            self.assertIsNone(self.cat(t), t)
+        for t, priority in [("Associate Dean for Community Outreach and Medical Education", 1),
+                            ("Executive Vice President for Academic Affairs and Provost", 1),
+                            ("Senior Vice President & Chief Operating Officer", 4),
+                            ("MPA Vice President of Administration and Infrastructure", 4),
+                            ("Vice President for Information Technology Services and Chief Information Officer", 3),
+                            ("Senior Vice President & Provost", 5),
+                            ("Dean, Emory University School of Medicine", 5),
+                            ("Dean, Arizona College of Osteopathic Medicine", 5)]:
+            self.assertEqual(self.cat(t)[1], priority, t)
+
     def test_best_part_of_a_multi_title_line_counts(self):
         line = ("Associate Dean, Curriculum, School of Medicine; Professor of Medicine, "
                 "Vice-Chair for Faculty Development, Department of Medicine")
