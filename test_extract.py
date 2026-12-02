@@ -241,7 +241,7 @@ class Names(unittest.TestCase):
         for t in ["Medical Education", "Learn More", "Office of the Dean", "Contact Us", "Student Affairs",
                   "Associate Dean", "Read Bio", "Family Medicine", "UME Curriculum", "Quick Links", "Jane",
                   "Room 204 Smith Hall", "jdoe@example.edu", "Risk Management", "Personal Statement",
-                  "Industry Relations", "Achieved Milestones"]:
+                  "Industry Relations", "Achieved Milestones", "No Limits."]:
             self.assertIsNone(self.r.parse_name(t), t)
 
     def test_real_surnames_survive_word_filters(self):
@@ -283,6 +283,16 @@ class Emails(unittest.TestCase):
         ppl = people_by_name(res)
         self.assertEqual(ppl["Ann Lee"].email, "")
 
+    def test_unmatched_email_in_card_is_kept_but_medium_confidence(self):
+        res = extract(page("""<div class="card"><h3>Katelyn Fisher</h3><p>OB/Gyn Clerkship Director</p>
+            <p>parnells@example.edu</p></div>
+            <div class="card"><h3>Ann Lee</h3><p>Director of Curriculum</p><p>alee@example.edu</p></div>"""))
+        rows = {r["name"]: r for r in S.build_rows(res.people, {"name": "X"}, URL, BASE_CFG, "d")}
+        self.assertEqual(rows["Katelyn Fisher"]["email"], "parnells@example.edu")
+        self.assertEqual(rows["Katelyn Fisher"]["email_source"], "listed_unmatched")
+        self.assertEqual(rows["Katelyn Fisher"]["confidence"], "medium")
+        self.assertEqual((rows["Ann Lee"]["email_source"], rows["Ann Lee"]["confidence"]), ("listed", "high"))
+
     def test_obfuscated_email(self):
         res = extract(page("""<div class="card"><h3>Ann Lee</h3><p>Director of Assessment</p>
             <p>alee [at] example [dot] edu</p></div>
@@ -298,6 +308,28 @@ class Emails(unittest.TestCase):
         self.assertTrue(S.email_matches_name("smithj", "Jane Smith-Jones"))
         self.assertFalse(S.email_matches_name("meded", "Jane Doe"))
         self.assertFalse(S.email_matches_name("bchen", "Jane Doe"))
+
+    def test_loose_matching_inside_a_card(self):
+        loose = S.email_matches_name_loosely
+        self.assertTrue(loose("garrett.helms", "Michael Garrett Helms"))     # middle name as first
+        self.assertTrue(loose("roedelst", "Ronald Edelstein"))               # shortened surname
+        self.assertTrue(loose("narasimh", "Meera Narasimhan"))
+        self.assertTrue(loose("wa10", "Whitney Ayers"))                      # initials + digits
+        self.assertTrue(loose("lolaogunyemi", "Omolola Ogunyemi"))           # nickname
+        self.assertTrue(loose("lee.day", "Alvin Lee Day"))
+        self.assertTrue(loose("kirby.cranford", "Kirby Cranford Lee"))
+        for local, name in [("parnells", "Katelyn Fisher"), ("wijones", "Wanette Johnson"),
+                            ("rasmuslr", "Laura Linaberry")]:
+            self.assertFalse(loose(local, name), local)
+        # the strict version (used for emails OUTSIDE the card) stays strict
+        self.assertFalse(S.email_matches_name("garrett.helms", "Michael Garrett Helms"))
+
+    def test_department_inboxes_are_generic(self):
+        r = S.Rules(BASE_CFG)
+        for email in ["medschool@x.edu", "deansofficesomc@x.edu", "pmr@x.edu", "meded@x.edu"]:
+            self.assertTrue(r.is_generic_email(email), email)
+        for email in ["jdoe@x.edu", "wa10@x.edu", "stephany.smith@x.edu"]:
+            self.assertFalse(r.is_generic_email(email), email)
 
     def test_infer_emails_off_by_default_and_marked_when_on(self):
         html = page("""
@@ -487,6 +519,7 @@ class Plumbing(unittest.TestCase):
             self.assertEqual(fetcher.get(base + "/about").content, b"<html><body>ok</body></html>")
         finally:
             server.shutdown()
+            server.server_close()
 
     def test_page_queue_pops_highest_score_first_and_ties_in_order(self):
         from medscraper.crawler import PageQueue
@@ -519,6 +552,26 @@ class Plumbing(unittest.TestCase):
             self.assertEqual([(r["name"], r["status"]) for r in report], [("A", "ok"), ("B", "ok")])
             self.assertTrue(os.path.exists(os.path.join(d, "contacts.bak.csv")))
             self.assertEqual(len(read_csv(os.path.join(d, "contacts.bak.csv"))), 2)
+
+    def test_report_top_contacts_preview(self):
+        from medscraper.crawler import _top_contacts
+        rows = [{"name": "Bo Chen", "title": "Registrar", "priority": 4, "confidence": "high", "email": "b@x.edu"},
+                {"name": "Ann Lee", "title": "Director of UME | Professor", "priority": 1, "confidence": "high",
+                 "email": "ann.lee@x.edu"},
+                {"name": "", "title": "Director of Assessment", "priority": 2, "confidence": "low", "email": ""}]
+        self.assertEqual(_top_contacts(rows),
+                         "Ann Lee - Director of UME <ann.lee@x.edu>; Bo Chen - Registrar <b@x.edu>")
+
+    def test_office_emails_limited_to_school_domain_and_relevant_topics(self):
+        from medscraper.crawler import CrawlContext, SchoolCrawler
+        crawler = SchoolCrawler({"name": "X"}, CrawlContext(config=BASE_CFG, rules=None, extractor=None,
+                                                             scorer=None, fetcher=None))
+        crawler.families = {"school.edu"}
+        self.assertTrue(crawler._useful_office_email("meded@med.school.edu"))
+        self.assertTrue(crawler._useful_office_email("registrar@school.edu"))
+        for email in ["gme@school.edu", "cme@school.edu", "alumni@school.edu", "lcme@aamc.org",
+                      "communications@school.edu", "careerservices@school.edu"]:
+            self.assertFalse(crawler._useful_office_email(email), email)
 
     def test_schools_file_found_from_another_folder(self):
         from medscraper.schools import find_input_file

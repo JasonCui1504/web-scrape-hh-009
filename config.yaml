@@ -275,7 +275,7 @@ non_name_words: [
   section, sections, main, content, navigation, footer, header, login, portal, resources, forms, initiative,
   initiatives, management, relations, statement, personal, milestones, achieved, aid, financial, risk, industry,
   town, luncheon, hour, step, frequently, asked, questions, request, transcript, form, deadline, holiday, holidays,
-  member, members, voting, non-voting, ex-officio, inc, llc, corp, corporation, company, healthcare, mutual, aerospace, collaborative, group, bank, we, week,
+  limits, member, members, voting, non-voting, ex-officio, inc, llc, corp, corporation, company, healthcare, mutual, aerospace, collaborative, group, bank, we, week,
   partners, partnership, partnerships, alliance, association, society, journal, magazine, press,
   welcome, outreach, opportunities, opportunity, policy, report, reports, strategic, plan, values, history,
   anatomy, physiology, pharmacology, microbiology, immunology, genetics, oncology, cardiology, dermatology,
@@ -305,6 +305,21 @@ generic_email_regex:
   - '^(?:med|md|som|com)[-._]?(?:ed|education|students?|admissions?|registrar|office)'
   - '(?:^|[-._])(?:office|deans?|deansoffice|ume|gme|cme|curriculum|registrar|admissions?|students?|affairs|education|edtech|meded|osa|oasa|osas|ome|oume|lcme|accreditation|assessment|evaluation|records|enrollment|finaid|financialaid|program|programs|clerkships?|events|news|communications|marketing|alumni|giving|it|tech|informatics|simulation|library|hr)(?:$|[-._0-9])'
   - '(?:office|affairs|education|admissions|program|programs|services|support|center|dept|team|desk)$'
+  - 'deansoffice|medschool|medicalschool|schoolofmedicine|^som[-._]|^com[-._]'
+  - '^[a-z]{2,3}$'      # 2-3 letters and nothing else ("pmr", "osa") = a department, not a person
+
+# Shared inboxes listed in schools_report.csv's office_emails column are limited to
+# the school's own domain, and skipped if their username matches one of these
+# (topics this tool excludes anyway, or inboxes no survey should go to).
+office_email_skip_regex:
+  - 'gme|graduatemedical|residen|fellow'
+  - '(?:^|[-._])cme(?:$|[-._])|continuing'
+  - 'alumni|giving|develop|donat|advancement'
+  - 'communications|marketing|media|news|web'
+  - 'career|jobs|hr(?:$|[-._])|humanresources|payroll'
+  - 'business|finance|purchas|billing|accounts'
+  - 'helpdesk|servicedesk|webmaster|noreply|no-reply|postmaster'
+  - 'patient|appointment|clinic'
 
 # -----------------------------------------------------------------------------
 # Finding pages: link anchor text (full weight) and URL path (x0.6) are scored
