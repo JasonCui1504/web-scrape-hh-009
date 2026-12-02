@@ -81,6 +81,7 @@ role_categories:
       - 'operations'
       - 'registrar'
       - 'student (?:affairs|services|life|success|support|records)'
+      - 'dean of students'
       - 'enrollment'
       - 'admissions?'
       - 'financial aid'
@@ -249,6 +250,36 @@ exclude_regex:
   - 'chief (?:strategy|growth|legal|compliance|diversity|marketing|communications|development|advancement|experience)'
   # deans/leaders of OTHER colleges at the same university
   - '\b(?:dean|director)\b[^;|]*\b(?:college|school) of (?:\w+ )?(?:optometry|podiatr\w*|health sciences|health professions|allied health|public health|social work|engineering|law|business|arts and sciences)\b'
+  # --- third review of real output ---
+  # other degree programs at the same institution (PA, nurse anesthesia, master's...)
+  - 'physician assistant|(?-i:\bPA\b) program|nurse anesthesia|doctor of medical science|medical science program'
+  - 'executive leadership|master.?s programs?|\bmasters? of\b|post[- ]?bacc|graduate director|\bfieldwork\b'
+  - 'counseling and rehabilitation|rehabilitation counsel|occupational therapy|physical therapy|\bhealth professions\b'
+  # clinical specialties and research centers (but NOT clerkship/course/education roles)
+  - '^(?![^;|]*\b(?:clerkship|course|educat|curricul|medical student)\w*)[^;|]*\b(?:surgery|surgical|plastic|craniofacial|nephrology|psychiatry|psych|pediatric|immunology|otolaryngology|endocrin\w*|cardiolog\w*|oncolog\w*|neurolog\w*|dermatolog\w*|radiolog\w*|patholog\w*|obstetric\w*|gynecolog\w*|urolog\w*|orthop\w*|ophthalm\w*|psycholog\w*|developmental|hiv|aids)\b'
+  - '^(?![^;|]*\b(?:educat|teach|learn|simulat|curricul|technolog)\w*)[^;|]*\bcent(?:er|re) (?:for|of)\b'
+  - 'principal investigator|\bcore\b(?! curricul)|flow cytometry|cell sorting|clinical trials?|\bclintr'
+  - 'prisma health|\bhealth ?care\b'
+  # advancement, library, HR, campus security
+  - 'annual giving|stewardship|alumni|special projects'
+  - 'librar(?:y|ies|ian)'
+  - '\bbenefits\b'
+  - 'police|public safety|crisis operations|audio,? ?visual'
+  # wellness, culture, global/population health, careers, honors, community relations
+  - 'wellness|well-being|wellbeing|professional fulfillment|professional formation|academic culture|health impact'
+  - 'global health|population health|career (?:success|services|development)|\bhonors\b|tribal|food ?share'
+  # financial aid and student loans
+  - 'financial aid|student loans?|\bloan\b|scholarships?'
+  # student services staff (deans/directors of student affairs are kept)
+  - 'student services (?:coordinator|manager|program|specialist|assistant)|campus administrator'
+  - 'business operations coordinator|test administration|transfer credit|articulation'
+  # admissions and registrar staff (admissions deans/directors are kept)
+  - '\bregistrar'
+  - '^(?![^;|]*\b(?:dean|director|chief)\b)[^;|]*\b(?:admissions?|recruitment|enrollment)\b'
+  # analytics and reporting
+  - 'institutional (?:analysis|research|analytics)|\banalytics\b|\breporting\b'
+  # simulation staff (simulation deans and directors are kept)
+  - '^(?![^;|]*\b(?:dean|director)\b)[^;|]*\bsim(?:ulation)?\b'
   # junior IT staff (the CIO / Assistant Dean for IT are kept)
   - '(?:network|systems?|desktop|server|help ?desk|support|computer)(?: and systems?)? (?:administrator|technician|specialist|consultant|analyst|engineer)'
   - '(?-i:\bIT\b) (?:consultant|manager|specialist|technician|analyst|support)'
@@ -263,7 +294,8 @@ exclude_regex:
 # Lines matching these are never treated as job titles (section headings etc.).
 non_title_regex:
   - '^(?:the )?(?:office|department|division|center|centre|school|college|program|unit|institute|committee|council)s? (?:of|for)\b'
-  - "\\b(?:dean|director|president|provost|chair)'s\\b"
+  - "\\b(?:dean|director|president|provost|chair|registrar)'s\\b"
+  - '\breport\b|\bsurvey team\b'
   - "\\b(?:dean|director|president|provost|chair)s'\\b"
   - '^(?:meet|message|letter|note|welcome|about|contact|from|search|find|view|read|more|see|our|learn|apply|support|give|visit|join|news|upcoming)\b'
   - '\b(?:search|apply|donate|login|log in|sign in|subscribe|register now)\b'
@@ -304,7 +336,7 @@ non_name_words: [
   section, sections, main, content, navigation, footer, header, login, portal, resources, forms, initiative,
   initiatives, management, relations, statement, personal, milestones, achieved, aid, financial, risk, industry,
   town, luncheon, hour, step, frequently, asked, questions, request, transcript, form, deadline, holiday, holidays,
-  limits, member, members, voting, non-voting, ex-officio, inc, llc, corp, corporation, company, healthcare, mutual, aerospace, collaborative, group, bank, we, week,
+  designated, institutional, official, officials, limits, member, members, voting, non-voting, ex-officio, inc, llc, corp, corporation, company, healthcare, mutual, aerospace, collaborative, group, bank, we, week,
   partners, partnership, partnerships, alliance, association, society, journal, magazine, press,
   welcome, outreach, opportunities, opportunity, policy, report, reports, strategic, plan, values, history,
   anatomy, physiology, pharmacology, microbiology, immunology, genetics, oncology, cardiology, dermatology,

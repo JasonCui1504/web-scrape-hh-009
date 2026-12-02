@@ -79,7 +79,7 @@ class CardLayouts(unittest.TestCase):
         self.assertEqual(ppl["Robert Smith"].titles[0].category, "Curriculum / Assessment")
 
     def test_one_line_title_colon_name(self):
-        res = extract(page("<p>Registrar: Maria Garcia</p><p>Vice Dean for Education: Dr. Alan Turing</p>"))
+        res = extract(page("<p>Dean of Students: Maria Garcia</p><p>Vice Dean for Education: Dr. Alan Turing</p>"))
         ppl = people_by_name(res)
         self.assertEqual(ppl["Maria Garcia"].titles[0].category, "Operations / Registrar / Student Affairs")
         self.assertEqual(ppl["Alan Turing"].titles[0].priority, 1)
@@ -99,11 +99,11 @@ class CardLayouts(unittest.TestCase):
         res = extract(page("""<dl>
             <dt>Associate Dean for Curriculum</dt><dd>Ann Lee, MD</dd>
             <dt>Director of Educational Technology</dt><dd>Bo Chen</dd>
-            <dt>Registrar</dt><dd>Cy Young</dd></dl>"""))
+            <dt>Dean of Students</dt><dd>Cy Young</dd></dl>"""))
         ppl = people_by_name(res)
         self.assertEqual([t.title for t in ppl["Ann Lee"].titles], ["Associate Dean for Curriculum"])
         self.assertEqual([t.title for t in ppl["Bo Chen"].titles], ["Director of Educational Technology"])
-        self.assertEqual([t.title for t in ppl["Cy Young"].titles], ["Registrar"])
+        self.assertEqual([t.title for t in ppl["Cy Young"].titles], ["Dean of Students"])
 
     def test_flat_headings_name_first_does_not_cross(self):
         res = extract(page("""<div>
@@ -147,10 +147,10 @@ class CardLayouts(unittest.TestCase):
 
     def test_inline_spans_rendered_as_separate_lines(self):
         res = extract(page("""<div class="c"><a href="/p/1"><span>Ann Lee</span><span>Director of Curriculum</span></a></div>
-            <div class="c"><a href="/p/2"><span>Bo Chen</span><span>Registrar</span></a></div>"""))
+            <div class="c"><a href="/p/2"><span>Bo Chen</span><span>Dean of Students</span></a></div>"""))
         ppl = people_by_name(res)
         self.assertEqual(ppl["Ann Lee"].titles[0].title, "Director of Curriculum")
-        self.assertEqual(ppl["Bo Chen"].titles[0].title, "Registrar")
+        self.assertEqual(ppl["Bo Chen"].titles[0].title, "Dean of Students")
 
     def test_title_without_name_is_low_confidence_row(self):
         res = extract(page("""<section><h3>Director of Educational Technology</h3><p>Position currently open.</p>
@@ -191,8 +191,10 @@ class Classification(unittest.TestCase):
         self.assertEqual(self.cat("Director of Educational Technology")[1], 3)
         self.assertEqual(self.cat("Instructional Designer")[1], 3)
         self.assertEqual(self.cat("Chief Information Officer")[1], 3)
-        self.assertEqual(self.cat("Registrar")[1], 4)
-        self.assertEqual(self.cat("Director of Financial Aid")[1], 4)
+        self.assertIsNone(self.cat("Registrar"))                       # registrar staff: dropped
+        self.assertIsNone(self.cat("Director of Financial Aid"))       # financial aid: dropped
+        self.assertEqual(self.cat("Associate Dean for Student Affairs")[1], 4)
+        self.assertEqual(self.cat("Director of Admissions & Recruitment")[1], 4)
         self.assertEqual(self.cat("Vice Provost"), ("General leadership", 5))
         self.assertEqual(self.cat("Dean"), ("General leadership", 5))
         self.assertIsNone(self.cat("Director of Faculty Development"))
@@ -250,6 +252,36 @@ class Classification(unittest.TestCase):
                             ("Dean, Arizona College of Osteopathic Medicine", 5)]:
             self.assertEqual(self.cat(t)[1], priority, t)
 
+    def test_user_review_3(self):
+        """Third review: other degree programs, clinical/research centers, advancement,
+        library, HR, police, wellness, financial aid, student-services and admissions/registrar
+        staff, analytics, and simulation staff are dropped; their deans/directors and the
+        teaching roles stay."""
+        for t in ["Physician Assistant Program Director", "Assistant Program Director of Nurse Anesthesia Program",
+                  "Director, Master's Program, Health Professional Sciences Concentration",
+                  "Director/Pediatric Nephrology", "Chief/Plastic & Reconstructive Surgery",
+                  "Director of Viral Vector Core", "Director of the Flow Cytometry and Cell Sorting Facility",
+                  "Associate Director of Annual Giving", "Director of Library Services", "HR / Benefits Administrator",
+                  "Campus Police Officer", "Assistant Dean for Wellness", "Director of Global Health",
+                  "Graduate Student Financial Aid Officer", "Student Loan Repayment Administrator",
+                  "Student Services Program Coordinator I", "Campus Administrator", "Associate Registrar",
+                  "Admissions Manager", "Senior Admissions and Recruitment Coordinator",
+                  "Director, Analytics and Reporting", "Simulation Technologist"]:
+            self.assertIsNone(self.cat(t), t)
+        for t in ["Assistant Dean for Simulation Education", "Operational Director, Simulation",
+                  "Associate Dean for Admissions and Student Recruitment", "Director of Medical Student Affairs",
+                  "Family Medicine Clerkship Director", "Psychiatry Clerkship Coordinator", "Clerkship Director, Surgery",
+                  "Pre-Clerkship Course Director", "Administrative Coordinator"]:
+            self.assertIsNotNone(self.cat(t), t)
+
+    def test_class_year_after_name(self):
+        r = S.Rules(BASE_CFG)
+        self.assertEqual(r.parse_name("Annette Grajny, MD '04"), ("Annette Grajny", ["MD"]))
+        self.assertEqual(r.parse_oneliner("Annette Grajny, MD '04 | Associate Dean for Simulation Education").title,
+                         "Associate Dean for Simulation Education")
+        self.assertFalse(r.is_title("LCME finalized Survey Team Report to SOM Dean"))
+        self.assertFalse(r.is_title("Registrar\u2019s Office"))
+
     def test_best_part_of_a_multi_title_line_counts(self):
         line = ("Associate Dean, Curriculum, School of Medicine; Professor of Medicine, "
                 "Vice-Chair for Faculty Development, Department of Medicine")
@@ -286,7 +318,7 @@ class Names(unittest.TestCase):
         for t in ["Medical Education", "Learn More", "Office of the Dean", "Contact Us", "Student Affairs",
                   "Associate Dean", "Read Bio", "Family Medicine", "UME Curriculum", "Quick Links", "Jane",
                   "Room 204 Smith Hall", "jdoe@example.edu", "Risk Management", "Personal Statement",
-                  "Industry Relations", "Achieved Milestones", "No Limits."]:
+                  "Industry Relations", "Achieved Milestones", "No Limits.", "Designated Institutional Official"]:
             self.assertIsNone(self.r.parse_name(t), t)
 
     def test_real_surnames_survive_word_filters(self):
@@ -315,7 +347,7 @@ class Emails(unittest.TestCase):
 
     def test_outside_email_assigned_only_if_name_matches(self):
         res = extract(page("""<div><div class="card"><h3>Ann Lee</h3><p>Director of Curriculum</p></div>
-            <div class="card"><h3>Bo Chen</h3><p>Registrar</p></div></div>
+            <div class="card"><h3>Bo Chen</h3><p>Dean of Students</p></div></div>
             <p>Questions? Write to ann.lee@example.edu or zz9@example.edu</p>"""))
         ppl = people_by_name(res)
         self.assertEqual(ppl["Ann Lee"].email, "ann.lee@example.edu")
@@ -341,7 +373,7 @@ class Emails(unittest.TestCase):
     def test_obfuscated_email(self):
         res = extract(page("""<div class="card"><h3>Ann Lee</h3><p>Director of Assessment</p>
             <p>alee [at] example [dot] edu</p></div>
-            <div class="card"><h3>Bo Chen</h3><p>Registrar</p><p>bchen at example dot edu</p></div>"""))
+            <div class="card"><h3>Bo Chen</h3><p>Dean of Students</p><p>bchen at example dot edu</p></div>"""))
         ppl = people_by_name(res)
         self.assertEqual(ppl["Ann Lee"].email, "alee@example.edu")
         self.assertEqual(ppl["Bo Chen"].email, "bchen@example.edu")
@@ -379,7 +411,7 @@ class Emails(unittest.TestCase):
     def test_infer_emails_off_by_default_and_marked_when_on(self):
         html = page("""
           <div class="c"><h3>Ann Lee</h3><p>Director of Curriculum</p><p>ann.lee@example.edu</p></div>
-          <div class="c"><h3>Bo Chen</h3><p>Registrar</p><p>bo.chen@example.edu</p></div>
+          <div class="c"><h3>Bo Chen</h3><p>Dean of Students</p><p>bo.chen@example.edu</p></div>
           <div class="c"><h3>Cy Young</h3><p>Associate Dean for Medical Education</p></div>""")
         res = extract(html)
         rows = S.build_rows(res.people, {"name": "X"}, URL, BASE_CFG, "d")
@@ -423,18 +455,20 @@ class RowsAndConfig(unittest.TestCase):
         self.assertEqual(p.titles[0].category, "General leadership")
         # priorities filter (as in the ume_only profile)
         cfg2 = S.load_config(profile="ume_only")
-        res = extract(page('<div class="c"><h3>Ann Lee</h3><p>Registrar</p></div>'
+        res = extract(page('<div class="c"><h3>Ann Lee</h3><p>Dean of Students</p></div>'
                            '<div class="c"><h3>Bo Chen</h3><p>Associate Dean for UME</p></div>'), cfg2)
         rows = S.build_rows(res.people, {"name": "X"}, URL, cfg2, "d")
         self.assertEqual([r["name"] for r in rows], ["Bo Chen"])
 
     def test_new_category_via_config(self):
         cfg = copy.deepcopy(BASE_CFG)
-        cfg["role_categories"].append({"name": "Library", "priority": 4, "include_regex": ["librar"],
+        cfg["role_categories"].append({"name": "Learning communities", "priority": 4,
+                                       "include_regex": ["learning communit"],
                                        "require_leadership_word": True})
         S.validate_config(cfg)
         r = S.Rules(cfg)
-        self.assertEqual(r.classify("Director of the Health Sciences Library").category, "Library")
+        self.assertEqual(r.classify("Director of Learning Communities").category,
+                         "Learning communities")
 
     def test_validation_errors(self):
         cfg = copy.deepcopy(BASE_CFG)
