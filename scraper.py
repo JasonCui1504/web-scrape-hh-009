@@ -50,7 +50,7 @@ from medscraper.output_files import OutputLockedError, OutputWriter  # noqa: E40
 from medscraper.page_reader import Extractor  # noqa: E402
 from medscraper.results import build_rows, infer_emails, merge_people  # noqa: F401,E402
 from medscraper.rules import Rules  # noqa: E402
-from medscraper.schools import load_schools, select_schools  # noqa: E402
+from medscraper.schools import load_schools, pick_next_school, school_site_families, select_schools  # noqa: E402
 from medscraper.settings import (CONFIDENCE_RANK, ConfigError, deep_merge, load_config,  # noqa: F401,E402
                                  validate_config)
 from medscraper.text_tools import email_matches_name, email_matches_name_loosely  # noqa: F401,E402
@@ -266,21 +266,39 @@ def run_crawl(config, rules, schools, args):
 
     # A thread pool runs crawl_school(school) for several schools at once. submit()
     # returns a "future": a placeholder for a result that isn't ready yet.
+    #
+    # Schools are started one at a time as workers free up, and a school is only started
+    # if no running school uses the same website (see schools.pick_next_school). So two
+    # workers never crawl the same server at once.
     pool = ThreadPoolExecutor(max_workers=workers)
     school_of_future = {}
-    for school in schools:
-        future = pool.submit(crawl_school, school, context)
-        school_of_future[future] = school
+    waiting = list(schools)                 # not started yet, in order
+    busy_families = set()                   # websites being crawled right now
+    pending = set()                         # futures still running
+
+    def start_more_schools():
+        while len(pending) < workers and waiting:
+            school = pick_next_school(waiting, busy_families)
+            if school is None:
+                break                       # everything left shares a site with a running school
+            busy_families.update(school_site_families(school))
+            log.debug("Starting %s", school["name"])
+            future = pool.submit(crawl_school, school, context)
+            school_of_future[future] = school
+            pending.add(future)
 
     finished = 0
-    pending = set(school_of_future.keys())
     try:
+        start_more_schools()
         while pending:
             # Wait up to 1 second for any school to finish. Waiting in short steps
             # (instead of forever) lets Ctrl+C be noticed promptly, also on Windows.
-            done, pending = wait(pending, timeout=1.0, return_when=FIRST_COMPLETED)
+            done, still_running = wait(pending, timeout=1.0, return_when=FIRST_COMPLETED)
+            pending.clear()
+            pending.update(still_running)
             for future in done:
                 school = school_of_future[future]
+                busy_families.difference_update(school_site_families(school))
                 try:
                     rows, report = future.result()
                 except Exception as error:          # crawl_school already catches; just in case
@@ -294,11 +312,13 @@ def run_crawl(config, rules, schools, args):
                          school["name"], report.get("status"), report.get("n_contacts"),
                          report.get("n_priority1"), report.get("pages_fetched"),
                          ("- " + notes[:160]) if notes else "")
+            start_more_schools()
     except KeyboardInterrupt:
         log.warning("Stopping: finishing the current page of each school, then saving...")
         stop_event.set()
+        waiting.clear()                     # schools that haven't started yet are skipped
         for future in pending:
-            future.cancel()                 # schools that haven't started yet are skipped
+            future.cancel()
         # Collect schools that were mid-crawl (they stop quickly once stop_event is set).
         for future in pending:
             if future.cancelled():

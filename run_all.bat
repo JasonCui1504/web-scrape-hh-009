@@ -1,5 +1,5 @@
 @echo off
-REM Crawls EVERY school in schools.csv. Takes about 2-3 hours.
+REM Crawls EVERY school in schools.csv. Takes about 1-2 hours.
 REM Leave the laptop plugged in and set it not to sleep. Ctrl+C stops early and keeps results.
 cd /d "%~dp0"
 if exist ".venv\Scripts\activate.bat" call ".venv\Scripts\activate.bat"

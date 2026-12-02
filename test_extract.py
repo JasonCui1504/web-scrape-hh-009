@@ -700,6 +700,24 @@ class Plumbing(unittest.TestCase):
         crawler._queue_start_pages("https://med.x.edu/")
         self.assertEqual(crawler._link_bonus("https://med.x.edu/anything"), 2)
 
+    def test_schools_sharing_a_website_never_run_together(self):
+        from medscraper.schools import pick_next_school, school_site_families
+        columbia = {"name": "USC Columbia", "url": "https://sc.edu/study/colleges_schools/medicine/"}
+        greenville = {"name": "USC Greenville", "url": "https://sc.edu/study/colleges_schools/medicine_greenville/"}
+        emory = {"name": "Emory", "url": "https://med.emory.edu/"}
+        two_sites = {"name": "UCSF", "url": "https://medschool.ucsf.edu/", "alt_url": "https://meded.ucsf.edu/"}
+        no_url = {"name": "Mystery", "url": ""}
+        self.assertEqual(school_site_families(two_sites), {"ucsf.edu"})
+        waiting = [columbia, greenville, emory, no_url]
+        busy = set()
+        first = pick_next_school(waiting, busy); busy |= school_site_families(first)
+        second = pick_next_school(waiting, busy); busy |= school_site_families(second)
+        third = pick_next_school(waiting, busy); busy |= school_site_families(third)
+        self.assertEqual([first["name"], second["name"], third["name"]], ["USC Columbia", "Emory", "Mystery"])
+        self.assertIsNone(pick_next_school(waiting, busy))           # Greenville must wait for Columbia
+        busy -= school_site_families(columbia)
+        self.assertEqual(pick_next_school(waiting, busy)["name"], "USC Greenville")
+
     def test_schools_file_found_from_another_folder(self):
         from medscraper.schools import find_input_file
         here = os.getcwd()

@@ -538,7 +538,8 @@ crawl:
   max_pages: 50            # page fetches per school (incl. failed probes)
   max_depth: 3             # link hops from the start URL(s)
   delay_seconds: 1.0       # min seconds between requests to the same host
-  workers: 4               # schools crawled in parallel (one school per task)
+  workers: 8               # schools crawled in parallel (one school per task; schools that share
+                           # a website, e.g. two campuses on sc.edu, never run at the same time)
   timeout: 20              # seconds per request
   respect_robots: true     # honor robots.txt (leave this on)
   max_crawl_delay: 30      # cap for a site's robots.txt Crawl-delay
