@@ -81,7 +81,7 @@ Geisel School of Medicine at Dartmouth,NH,https://geiselmed.dartmouth.edu/,,MD
 Rutgers New Jersey Medical School,NJ,https://njms.rutgers.edu/,,MD
 Rutgers Robert Wood Johnson Medical School,NJ,https://rwjms.rutgers.edu/,,MD
 Cooper Medical School of Rowan University,NJ,https://cmsru.rowan.edu/,,MD
-Hackensack Meridian School of Medicine,NJ,,,MD
+Hackensack Meridian School of Medicine,NJ,https://www.hmsom.edu/en,,MD
 University of New Mexico School of Medicine,NM,https://hsc.unm.edu/medicine/,,MD
 Albert Einstein College of Medicine,NY,https://einsteinmed.edu/,,MD
 Columbia University Vagelos College of Physicians and Surgeons,NY,https://www.vagelos.columbia.edu/,,MD
@@ -103,7 +103,7 @@ Wake Forest University School of Medicine,NC,https://school.wakehealth.edu/,,MD
 Brody School of Medicine at East Carolina University,NC,https://medicine.ecu.edu/,,MD
 University of North Dakota School of Medicine and Health Sciences,ND,https://med.und.edu/,,MD
 Case Western Reserve University School of Medicine,OH,https://case.edu/medicine/,,MD
-Cleveland Clinic Lerner College of Medicine,OH,,,MD
+Cleveland Clinic Lerner College of Medicine,OH,https://my.clevelandclinic.org/lerner-college-medicine,,MD
 Ohio State University College of Medicine,OH,https://medicine.osu.edu/,,MD
 University of Cincinnati College of Medicine,OH,https://med.uc.edu/,,MD
 University of Toledo College of Medicine and Life Sciences,OH,https://www.utoledo.edu/med/,,MD
@@ -138,7 +138,7 @@ Texas Tech University Health Sciences Center School of Medicine,TX,https://www.t
 Texas Tech Paul L. Foster School of Medicine,TX,https://elpaso.ttuhsc.edu/som/,,MD
 UTRGV School of Medicine,TX,https://www.utrgv.edu/school-of-medicine/,,MD
 TCU Anne Burnett Marion School of Medicine,TX,https://mdschool.tcu.edu/,,MD
-University of Texas at Tyler School of Medicine,TX,,,MD
+University of Texas at Tyler School of Medicine,TX,https://www.uttyler.edu/academics/colleges-schools/medicine/leadership/,,MD
 University of Houston Tilman J. Fertitta Family College of Medicine,TX,https://www.uh.edu/medicine/,,MD
 University of Utah Spencer Fox Eccles School of Medicine,UT,https://medicine.utah.edu/,,MD
 University of Vermont Larner College of Medicine,VT,https://www.med.uvm.edu/,,MD
@@ -147,13 +147,13 @@ Virginia Commonwealth University School of Medicine,VA,https://medschool.vcu.edu
 Eastern Virginia Medical School at Old Dominion University,VA,https://www.evms.edu/,,MD
 Virginia Tech Carilion School of Medicine,VA,https://medicine.vtc.vt.edu/,,MD
 University of Washington School of Medicine,WA,https://www.uwmedicine.org/school-of-medicine,,MD
-Washington State University Elson S. Floyd College of Medicine,WA,https://medicine.wsu.edu/,,MD
+Washington State University Elson S. Floyd College of Medicine,WA,https://medicine.wsu.edu/,https://medicine.wsu.edu/directory/,MD
 West Virginia University School of Medicine,WV,https://medicine.hsc.wvu.edu/,,MD
 Marshall University Joan C. Edwards School of Medicine,WV,https://jcesom.marshall.edu/,,MD
 Medical College of Wisconsin,WI,https://www.mcw.edu/,,MD
 University of Wisconsin School of Medicine and Public Health,WI,https://www.med.wisc.edu/,,MD
 Alabama College of Osteopathic Medicine,AL,https://www.acom.edu/,,DO
-Arkansas College of Osteopathic Medicine,AR,,,DO
+Arkansas College of Osteopathic Medicine,AR,https://achehealth.edu/administration/,,DO
 Western University of Health Sciences College of Osteopathic Medicine of the Pacific,CA,https://www.westernu.edu/osteopathic/,,DO
 Touro University California College of Osteopathic Medicine,CA,https://tu.edu/,,DO
 Rocky Vista University College of Osteopathic Medicine,CO,https://www.rvu.edu/,,DO

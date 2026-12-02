@@ -618,6 +618,30 @@ class Plumbing(unittest.TestCase):
                       "communications@school.edu", "careerservices@school.edu"]:
             self.assertFalse(crawler._useful_office_email(email), email)
 
+    def test_section_of_a_deep_start_url(self):
+        from medscraper.crawler import section_path
+        self.assertEqual(section_path("/academics/colleges-schools/medicine/leadership/"),
+                         "/academics/colleges-schools/medicine")
+        self.assertEqual(section_path("/medicine/index.html"), "/medicine")
+        self.assertEqual(section_path("/lerner-college-medicine"), "/lerner-college-medicine")
+        for whole_site in ["/", "/en", "/administration/", "/directory/"]:
+            self.assertEqual(section_path(whole_site), "", whole_site)
+
+    def test_deep_start_url_probes_and_prefers_its_section(self):
+        from medscraper.crawler import CrawlContext, SchoolCrawler
+        context = CrawlContext(config=BASE_CFG, rules=None, extractor=None, scorer=S.LinkScorer(BASE_CFG),
+                               fetcher=None)
+        crawler = SchoolCrawler({"name": "X"}, context)
+        crawler._queue_start_pages("https://www.uni.edu/academics/medicine/leadership/")
+        self.assertIn("https://www.uni.edu/academics/medicine/about/administration", crawler.queue.seen)
+        self.assertNotIn("https://www.uni.edu/academics/medicine/leadership/leadership", crawler.queue.seen)
+        self.assertEqual(crawler._link_bonus("https://www.uni.edu/academics/medicine/curriculum"), 5)
+        self.assertEqual(crawler._link_bonus("https://www.uni.edu/athletics"), 0)
+        # a homepage start URL on the same host means "the whole site": no section preference
+        crawler = SchoolCrawler({"name": "Y", "alt_url": "https://med.x.edu/directory/"}, context)
+        crawler._queue_start_pages("https://med.x.edu/")
+        self.assertEqual(crawler._link_bonus("https://med.x.edu/anything"), 2)
+
     def test_schools_file_found_from_another_folder(self):
         from medscraper.schools import find_input_file
         here = os.getcwd()

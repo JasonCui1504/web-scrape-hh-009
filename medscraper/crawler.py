@@ -121,7 +121,7 @@ class SchoolCrawler:
         self.queue = PageQueue()
         self.families = set()                 # allowed site families, e.g. {"umich.edu"}
         self.seed_hosts = set()               # hosts of the start URL(s)
-        self.seed_path_prefixes = []          # e.g. ["/academics/medicine/"] for deep start URLs
+        self.sections_by_host = {}            # host -> ["/academics/medicine/"] for deep start URLs
         self.school_words = _distinctive_words(school.get("name", ""))
 
         self.people = []                      # every Person found on every page
@@ -190,24 +190,31 @@ class SchoolCrawler:
                 if normalized:
                     seeds.append(normalized)
 
+        # The "section" of each start URL: the part of the site that belongs to the
+        # medical school. https://uni.edu/academics/medicine/leadership/ -> /academics/medicine
+        # ("" = the whole host). Links inside a section get a small bonus later.
+        whole_hosts = set()
         for seed in seeds:
             parts = urlparse(seed)
             self.families.add(registrable_domain(parts.netloc))
             self.seed_hosts.add(parts.netloc)
-            # A deep start URL (https://uni.edu/academics/medicine/) means "this section of
-            # a big university site": links inside that section get a small bonus later.
-            if parts.path not in ("", "/"):
-                prefix = parts.path.rstrip("/") + "/"
-                prefix = re.sub(r"/[^/]*\.(?:html?|php|aspx?)/$", "/", prefix)    # ".../index.html/" -> ".../"
-                self.seed_path_prefixes.append(prefix)
+            section = section_path(parts.path)
+            if section == "":
+                whole_hosts.add(parts.netloc)
+            else:
+                self.sections_by_host.setdefault(parts.netloc, []).append(section + "/")
+        # If any start URL is a host's homepage, the whole host counts as the school's.
+        for host in whole_hosts:
+            self.sections_by_host.pop(host, None)
 
         for i, seed in enumerate(seeds):
             self._queue(seed, SEED_SCORE - i, 0, "seed")
 
+        # Try the common addresses (/leadership, /about/administration...) inside each section.
         for seed in seeds:
             parts = urlparse(seed)
             origin = f"{parts.scheme}://{parts.netloc}"
-            base_path = parts.path.rstrip("/") if parts.path not in ("", "/") else ""
+            base_path = section_path(parts.path)
             for probe_path in self.config["probe_paths"]:
                 self._queue(origin + base_path + probe_path, self.crawl_settings["probe_score"], 1, "probe")
 
@@ -353,10 +360,11 @@ class SchoolCrawler:
         if parts.netloc not in self.seed_hosts:
             return 0
         bonus = 2
-        if self.seed_path_prefixes:
+        sections = self.sections_by_host.get(parts.netloc)
+        if sections:
             inside_section = False
-            for prefix in self.seed_path_prefixes:
-                if parts.path.startswith(prefix):
+            for prefix in sections:
+                if (parts.path.rstrip("/") + "/").startswith(prefix):
                     inside_section = True
             bonus += 3 if inside_section else -2
         return bonus
@@ -494,6 +502,34 @@ def _top_contacts(rows):
             text += f" <{row['email']}>"
         previews.append(text)
     return "; ".join(previews)
+
+
+# Last parts of a URL path that name a single PAGE (a leadership list, a directory, a
+# language) rather than the medical school's section of the site.
+PAGE_NAME_RE = re.compile(
+    r"^(?:leadership|leadership-team|our-leadership|administration|administrators|directory|staff|people|"
+    r"team|our-team|faculty-staff|faculty-and-staff|contact|contact-us|about|about-us|who-we-are|"
+    r"deans?-office|office-of-the-dean|home|index|default|en|en-us)$", re.IGNORECASE)
+
+
+def section_path(path):
+    """The medical school's section of a site, from a start URL's path ("" = whole site).
+
+        /academics/colleges-schools/medicine/leadership/  -> /academics/colleges-schools/medicine
+        /medicine/index.html                              -> /medicine
+        /administration/   or   /en   or   /            -> ""
+    """
+    parts = []
+    for part in (path or "").split("/"):
+        if part:
+            parts.append(part)
+    if parts and re.search(r"\.(?:html?|php|aspx?|cfm|jsp)$", parts[-1], re.IGNORECASE):
+        parts.pop()                       # a file name like index.html
+    while parts and PAGE_NAME_RE.match(parts[-1]):
+        parts.pop()                       # a page like /leadership, not a section
+    if not parts:
+        return ""
+    return "/" + "/".join(parts)
 
 
 def _distinctive_words(school_name):
