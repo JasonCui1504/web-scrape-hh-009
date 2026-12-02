@@ -26,6 +26,7 @@ from urllib.parse import urlparse
 
 from bs4 import BeautifulSoup
 
+from .fetcher import is_login_url
 from .results import build_rows
 from .search import resolve_school_url, site_search
 from .settings import REPORT_COLUMNS
@@ -137,6 +138,7 @@ class SchoolCrawler:
         self.pages_with_people = 0
         self.start_url = ""
         self.interrupted = False              # True if Ctrl+C stopped this school early
+        self.login_pages_skipped = 0          # links that redirected to a sign-in page
 
     # ------------------------------------------------------------------ #
     def run(self):
@@ -216,7 +218,7 @@ class SchoolCrawler:
             return
         if not host_in_families(urlparse(url).netloc, self.families):
             return
-        if self.context.scorer.is_bad(url):
+        if self.context.scorer.is_bad(url) or is_login_url(url):
             return
         self.queue.push(url, score, depth, reason)
 
@@ -234,6 +236,9 @@ class SchoolCrawler:
                 continue
 
             result = self.context.fetcher.get(url)
+            if result.login_redirect:
+                self.login_pages_skipped += 1     # never visited; doesn't use up the page budget
+                continue
             self.pages_fetched += 1
             if "bot challenge" in (result.error or ""):
                 self.blocked_hosts.add(host)      # every page there will be the same; stop trying
@@ -379,6 +384,9 @@ class SchoolCrawler:
                 break
             pages_used += 1
             result = self.context.fetcher.get(normalized)
+            if result.login_redirect:
+                self.login_pages_skipped += 1
+                continue
             self.pages_fetched += 1
             if result.robots_blocked:
                 self.robots_blocked += 1
@@ -429,6 +437,8 @@ class SchoolCrawler:
             self.notes.insert(0, "interrupted (Ctrl+C) before finishing - rerun this school")
         if self.robots_blocked:
             self.notes.append(f"{self.robots_blocked} URL(s) blocked by robots.txt")
+        if self.login_pages_skipped:
+            self.notes.append(f"{self.login_pages_skipped} link(s) led to a login page - not visited")
         if self.http_errors:
             parts = []
             for kind, count in self.http_errors.most_common(4):

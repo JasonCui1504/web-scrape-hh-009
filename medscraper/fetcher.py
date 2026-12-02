@@ -29,13 +29,28 @@ import threading
 import time
 from dataclasses import dataclass
 from urllib import robotparser
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import requests
 
-from .urls import normalize_url
 
 BOT_NAME = "MedSchoolContactsBot"     # the name robots.txt rules are matched against
+MAX_REDIRECTS = 10
+
+# Sign-in / single-sign-on pages. The bot never requests these: it reads public pages only.
+# Matches hosts like login.x.edu, sso.x.edu, idp.x.edu and paths like /idp/, /saml2/,
+# /oauth/, /adfs/, /cas/login, /Shibboleth.sso, /login, /signin.
+LOGIN_URL_RE = re.compile(
+    r"//(?:login|logon|signin|sso|idp|auth|cas|shib|shibboleth|weblogin|webauth|webaccess|adfs|myaccount)\d*\."
+    r"|/(?:idp|saml2?|oauth2?|adfs|cas/login|shibboleth\.sso|auth/realms|login|logon|signin|sign-in|sso|"
+    r"wp-login\.php|user/login|account/login)(?:[/?#.]|$)"
+    r"|[?&](?:returnurl|return_url|redirect_uri|samlrequest)=",
+    re.IGNORECASE)
+
+
+def is_login_url(url):
+    """True if `url` looks like a sign-in page."""
+    return bool(LOGIN_URL_RE.search(url or ""))
 CHUNK_SIZE = 65536                    # download in 64 KB pieces
 
 
@@ -49,6 +64,7 @@ class FetchResult:
     content_type: str = ""
     error: str = ""             # human-readable problem, "" if none
     robots_blocked: bool = False
+    login_redirect: bool = False  # a redirect pointed to a sign-in page (not visited)
     server: str = ""            # the Server header (helps spot Cloudflare etc.)
 
 
@@ -164,6 +180,10 @@ class Fetcher:
     def get(self, url, check_robots=True):
         """Download one page. Never raises; problems are described in result.error."""
         result = FetchResult(url=url)
+        if is_login_url(url):
+            result.error = "login page - skipped (public pages only)"
+            result.login_redirect = True
+            return result
         if check_robots:
             ok, reason = self.allowed(url)
             if not ok:
@@ -178,10 +198,10 @@ class Fetcher:
             result.content = b""
             response = None
             try:
-                # (connect timeout, read timeout); stream=True lets us stop reading huge pages.
-                response = self._session().get(url, timeout=(min(10.0, self.timeout), self.timeout),
-                                               stream=True, allow_redirects=True)
-                retry = self._read_response(response, result, attempt, host)
+                response = self._get_following_safe_redirects(url, result, check_robots)
+                if response is None:
+                    return result          # a redirect led somewhere we must not go
+                retry = self._read_response(response, result, attempt, urlparse(response.url).netloc.lower())
             except requests.exceptions.SSLError as error:
                 result.error = f"TLS error: {str(error)[:120]}"
                 return result
@@ -198,16 +218,45 @@ class Fetcher:
             if retry:
                 continue
 
-            # If we were redirected, the final address must also be allowed by robots.txt.
-            if check_robots and result.final_url and result.content:
-                if normalize_url(result.final_url) != normalize_url(url):
-                    ok, reason = self.allowed(result.final_url)
-                    if not ok:
-                        result.content = b""
-                        result.robots_blocked = True
-                        result.error = reason
             return result
         return result
+
+    def _get_following_safe_redirects(self, url, result, check_robots):
+        """Download `url`, following redirects ourselves (instead of letting `requests` do
+        it) so every hop can be checked BEFORE it is visited:
+          * a sign-in page (login.school.edu, /idp/, /saml/, ...) is never requested;
+          * each new address must be allowed by robots.txt;
+          * each request waits its turn for the rate limit.
+        Returns the final response, or None if a redirect was refused (result.error says why).
+        """
+        current = url
+        for _hop in range(MAX_REDIRECTS + 1):
+            host = urlparse(current).netloc.lower()
+            if current != url:
+                self._wait_for_turn(host)
+            # (connect timeout, read timeout); stream=True lets us stop reading huge pages.
+            response = self._session().get(current, timeout=(min(10.0, self.timeout), self.timeout),
+                                           stream=True, allow_redirects=False)
+            if response.status_code not in (301, 302, 303, 307, 308) or "Location" not in response.headers:
+                return response
+
+            next_url = urljoin(current, response.headers["Location"])
+            response.close()
+            result.status = response.status_code
+            result.final_url = next_url
+            if is_login_url(next_url):
+                result.error = "redirected to a login page - skipped (public pages only)"
+                result.login_redirect = True
+                return None
+            if check_robots:
+                ok, reason = self.allowed(next_url)
+                if not ok:
+                    result.robots_blocked = True
+                    result.error = reason
+                    return None
+            current = next_url
+        result.error = "too many redirects"
+        return None
 
     def _read_response(self, response, result, attempt, host):
         """Fill `result` from `response`. Returns True if the caller should retry."""
@@ -284,19 +333,24 @@ class JSRenderer:
 
         page = data.context.new_page()
         try:
-            page.route("**/*", _skip_heavy_resources)
+            page.route("**/*", _skip_heavy_resources_and_logins)
             try:
                 page.goto(url, wait_until="networkidle", timeout=self.timeout * 1000)
             except Exception:
                 pass                      # a slow page still has useful HTML
+            if is_login_url(page.url):
+                return ""                 # the browser was sent to a sign-in page: ignore it
             return page.content()
         finally:
             page.close()
 
 
-def _skip_heavy_resources(route):
-    """Don't download images, video or fonts while rendering (faster, politer)."""
+def _skip_heavy_resources_and_logins(route):
+    """While rendering: don't download images, video or fonts (faster, politer), and
+    never open a sign-in page, even if the site's JavaScript redirects there."""
     if route.request.resource_type in ("image", "media", "font"):
+        route.abort()
+    elif route.request.resource_type == "document" and is_login_url(route.request.url):
         route.abort()
     else:
         route.continue_()

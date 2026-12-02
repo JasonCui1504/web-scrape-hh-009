@@ -19,7 +19,7 @@ Test groups:
     RowsAndConfig    merging duplicates, confidence, config overrides and validation
     Links            link scoring and site boundaries
     SchoolSelection  --n/--seed, filters, --only-from
-    Plumbing         the crawl queue, email patterns, crash-safe output
+    Plumbing         login-page safety, the crawl queue, email patterns, crash-safe output
 """
 import copy
 import os
@@ -437,6 +437,57 @@ class SchoolSelection(unittest.TestCase):
 
 
 class Plumbing(unittest.TestCase):
+    def test_login_pages_are_recognized(self):
+        from medscraper.fetcher import is_login_url
+        for u in ["https://login.emory.edu/idp/profile/SAML2/Redirect/SSO?execution=e2s1",
+                  "https://sso.school.edu/", "https://school.edu/Shibboleth.sso/Login",
+                  "https://school.edu/cas/login?service=x", "https://school.edu/login"]:
+            self.assertTrue(is_login_url(u), u)
+        for u in ["https://school.edu/about/leadership", "https://school.edu/authors",
+                  "https://med.school.edu/education/index.html"]:
+            self.assertFalse(is_login_url(u), u)
+
+    def test_redirect_to_login_page_is_never_followed(self):
+        """A local fake website: /staff redirects to a sign-in page. The fetcher must stop
+        at the redirect and never request the sign-in page."""
+        import http.server
+        import threading as th
+        requested = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                requested.append(self.path)
+                if self.path == "/robots.txt":
+                    self.send_response(404)
+                    self.end_headers()
+                elif self.path == "/staff":
+                    self.send_response(302)
+                    self.send_header("Location", "/idp/profile/SAML2/Redirect/SSO")
+                    self.end_headers()
+                else:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html")
+                    self.end_headers()
+                    self.wfile.write(b"<html><body>ok</body></html>")
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        th.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            cfg = S.deep_merge(BASE_CFG, {"crawl": {"delay_seconds": 0}})
+            fetcher = S.Fetcher(cfg, "test@example.com")
+            fetcher._session().trust_env = False          # talk to the local server directly
+            base = f"http://127.0.0.1:{server.server_port}"
+            result = fetcher.get(base + "/staff")
+            self.assertTrue(result.login_redirect)
+            self.assertEqual(result.content, b"")
+            self.assertNotIn("/idp/profile/SAML2/Redirect/SSO", requested)
+            self.assertEqual(fetcher.get(base + "/about").content, b"<html><body>ok</body></html>")
+        finally:
+            server.shutdown()
+
     def test_page_queue_pops_highest_score_first_and_ties_in_order(self):
         from medscraper.crawler import PageQueue
         q = PageQueue()

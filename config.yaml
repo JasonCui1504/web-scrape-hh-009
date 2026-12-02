@@ -392,6 +392,9 @@ bad_link_regex:
   - '(?:\?|&)(?:share|replytocom|ical|format)='
   - '/(?:node|taxonomy)/\d+/(?:edit|delete)'
   - '/(?:20\d\d|19\d\d)/\d\d/'                   # dated news archives
+  # Sign-in pages (the bot also refuses to follow redirects to these, whatever this list says)
+  - '//(?:login|logon|signin|sso|idp|auth|cas|shib|shibboleth|weblogin|webauth|adfs)\d*\.'
+  - '/(?:idp|saml2?|oauth2?|adfs|shibboleth\.sso)(?:[/?#.]|$)'
   - '/(?:gme|graduate-medical-education|residenc(?:y|ies)|fellowships?|cme|continuing-medical-education|housestaff|postdoc\w*)(?:[/?#]|$)'
   - '(?:news|stories|spotlight|announcement)s?[-/]'
   - '/board-of-(?:trustees|directors|regents|visitors|governors)'
