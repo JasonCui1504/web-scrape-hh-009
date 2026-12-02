@@ -374,8 +374,10 @@ class Rules:
         return answer
 
     def _parse_name_uncached(self, text):
-        # Step 1: strip labels/punctuation; reject anything with digits, @, / or a URL.
+        # Step 1: strip labels/punctuation and alumni class years ("Annette Grajny, MD '04");
+        # then reject anything with digits, @, / or a URL.
         text = LABEL_RE.sub("", text).strip(" ,;:-–—|•·*")
+        text = re.sub(r"\s*['’]\d{2}\b", "", text).strip(" ,")
         if not text or len(text) > 90:
             return None
         if re.search(r"\d|@|/|https?:", text):
