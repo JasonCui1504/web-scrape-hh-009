@@ -1573,6 +1573,9 @@ def crawl_school(school, ctx):
         seeds = [normalize_url(u) for u in (url, alt) if u]
         seeds = [s for s in seeds if s]
         families = {registrable(urlparse(s).netloc) for s in seeds}
+        seed_prefixes = [urlparse(s).path.rstrip("/") + "/" for s in seeds
+                         if urlparse(s).path not in ("", "/") and urlparse(s).path.count("/") >= 1]
+        seed_prefixes = [re.sub(r"/[^/]*\.(?:html?|php|aspx?)/$", "/", px) for px in seed_prefixes]
         seed_hosts = {urlparse(s).netloc for s in seeds}
 
         stop = {"university", "college", "school", "of", "the", "at", "and", "medicine", "medical", "for", "in",
@@ -1642,7 +1645,11 @@ def crawl_school(school, ctx):
             if depth < crawl["max_depth"]:
                 for u, sc, _txt in links:
                     if sc >= crawl["min_link_score"]:
-                        bonus = 2 if urlparse(u).netloc in seed_hosts else 0
+                        lp = urlparse(u)
+                        bonus = 2 if lp.netloc in seed_hosts else 0
+                        if seed_prefixes and lp.netloc in seed_hosts:
+                            # keep a university-wide domain focused on the medical school's section
+                            bonus += 3 if any(lp.path.startswith(px) for px in seed_prefixes) else -2
                         push(u, sc + bonus, depth + 1, "link")
 
         challenged = set()
@@ -1656,6 +1663,8 @@ def crawl_school(school, ctx):
             fetched += 1
             if res.robots_blocked:
                 robots_blocked += 1
+                if "unreachable" in (res.error or "") or "HTTP 5" in (res.error or ""):
+                    challenged.add(urlparse(u).netloc)
                 if why == "seed":
                     seed_errors.append(f"{u}: {res.error}")
                 continue
