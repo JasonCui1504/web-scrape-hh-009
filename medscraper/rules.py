@@ -176,6 +176,27 @@ class Rules:
     def classify(self, title):
         """Decide the category of a job title.
 
+        A line can hold several titles: "Associate Dean, Curriculum; Vice-Chair for Faculty
+        Development". Each part (split at ";", " | " or " / ") is classified on its own and
+        the BEST part counts, so an excluded side-role doesn't hide a wanted main role.
+        If no part is wanted, the result for the first part is returned (e.g. "excluded").
+        """
+        parts = split_title_parts(title)
+        if len(parts) == 1:
+            return self._classify_one(parts[0])
+        best = None
+        first = None
+        for part in parts:
+            result = self._classify_one(part)
+            if first is None:
+                first = result
+            if result.ok and (best is None or result.priority < best.priority):
+                best = result
+        return best if best is not None else first
+
+    def _classify_one(self, title):
+        """Classify ONE title (no ";" inside).
+
         Steps:
           1. Note the first leadership word (dean, director...) if any.
           2. If a keep_regex matches, skip step 3 (exclusions don't apply).
@@ -226,6 +247,22 @@ class Rules:
 
     def explain(self, title):
         """A printable, step-by-step account of how `title` is handled (for --explain)."""
+        parts = split_title_parts(title)
+        if len(parts) > 1:
+            lines = [f"Title: {norm_ws(title)!r}",
+                     f"  contains {len(parts)} titles (split at ; | or ' / '); each is checked, the best one counts:"]
+            for part in parts:
+                for line in self._explain_one(part).splitlines():
+                    lines.append("    " + line)
+            result = self.classify(title)
+            if result.ok:
+                lines.append(f"  OVERALL RESULT: {result.category} (priority {result.priority})")
+            else:
+                lines.append("  OVERALL RESULT: dropped")
+            return "\n".join(lines)
+        return self._explain_one(parts[0])
+
+    def _explain_one(self, title):
         text = norm_ws(title)
         lines = [f"Title: {text!r}"]
 
@@ -239,7 +276,7 @@ class Rules:
             if regex.search(text):
                 lines.append(f"    non_title_regex matched: {pattern}")
 
-        result = self.classify(text)
+        result = self._classify_one(text)
         lines.append(f"  leadership word: {result.leadership_word or '(none)'}")
         if result.kept_by:
             lines.append(f"  keep_regex matched (exclusions bypassed): {result.kept_by}")
@@ -504,6 +541,20 @@ class Rules:
         """Is this an office inbox (meded@, registrar@...) rather than a person?"""
         local_part = email.split("@")[0]
         return _any_match(self.generic_email, local_part)
+
+
+def split_title_parts(title):
+    """"Associate Dean, Curriculum; Professor of Medicine" -> ["Associate Dean, Curriculum",
+    "Professor of Medicine"]. Splits at ";", " | " and " / " (with spaces, so
+    "Technologist/Designer" stays one title)."""
+    parts = []
+    for part in re.split(r";|\s\|\s|\s/\s", title or ""):
+        part = norm_ws(part)
+        if part:
+            parts.append(part)
+    if not parts:
+        parts = [norm_ws(title)]
+    return parts
 
 
 def _category_priority(category):
